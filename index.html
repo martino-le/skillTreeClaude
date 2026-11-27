@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Skilltree Applikationsentwicklung</title>
+  <script>
+    // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
+    (function () {
+      var t = null;
+      try { t = JSON.parse(localStorage.getItem("st-theme")); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">★</div>
+      <div class="brand-text">
+        <h1>Skilltree</h1>
+        <p class="sub">Applikationsentwicklung · Lj 1–4</p>
+      </div>
+    </div>
+
+    <div class="menu profile">
+      <button id="profileBtn" class="btn profile-btn" title="Profil wechseln">👤 <span id="profileName">…</span> ▾</button>
+      <div id="profileMenu" class="menu-list" hidden></div>
+    </div>
+
+    <button id="rankWidget" class="rank-widget" title="Übersicht, Erfolge & Aktivität"></button>
+
+    <div class="overall" title="Gesamtfortschritt">
+      <div class="overall-top">
+        <span id="overallPct">0 %</span>
+        <span id="overallMeta" class="muted"></span>
+      </div>
+      <div class="bar"><div id="overallBar" class="bar-fill"></div></div>
+      <div id="yearBars" class="year-bars"></div>
+    </div>
+
+    <div class="tools">
+      <input id="search" type="search" placeholder="Suchen …  /" autocomplete="off" aria-label="Skills durchsuchen">
+      <div class="menu">
+        <button id="filterBtn" class="btn" title="Nach Semester, Lernort und Ausbilder*in filtern">⚲ Filter <span id="filterCount" class="count-badge" hidden>0</span></button>
+        <div id="filterPop" class="menu-list pop" hidden></div>
+      </div>
+      <button id="viewBtn" class="btn icon" title="Listenansicht">☰</button>
+      <div class="btn-group zoom-group">
+        <button id="zoomOut" class="btn icon" title="Verkleinern">−</button>
+        <button id="zoomFit" class="btn icon" title="Einpassen">⤢</button>
+        <button id="zoomIn" class="btn icon" title="Vergrößern">+</button>
+      </div>
+      <button id="undoBtn" class="btn icon" title="Rückgängig (Strg+Z)">↶</button>
+      <button id="themeBtn" class="btn icon" title="Design wechseln">🌙</button>
+      <div class="menu">
+        <button id="menuBtn" class="btn icon" title="Menü">⋯</button>
+        <div id="menu" class="menu-list" hidden></div>
+      </div>
+      <span id="saveState" class="save-state">…</span>
+    </div>
+  </header>
+
+  <div id="editBar" class="edit-bar" hidden>
+    <b>✏️ Editor-Modus</b>
+    <span class="muted">Skill anklicken zum Bearbeiten · Änderungen gelten für alle Profile</span>
+    <span class="grow"></span>
+    <button id="editNew" class="btn small">＋ Neuer Skill</button>
+    <button id="editTracks" class="btn small">Bereiche …</button>
+    <button id="editExport" class="btn small">⬇ Export</button>
+    <button id="editImport" class="btn small">⬆ Import</button>
+    <button id="editReset" class="btn small danger">Standard</button>
+    <button id="editDone" class="btn small primary">Fertig</button>
+  </div>
+
+  <div id="pathBanner" class="path-banner" hidden>
+    🧭 <span id="pathBannerText"></span>
+    <button id="pathClear" class="btn small">Pfad ausblenden (Esc)</button>
+  </div>
+
+  <main class="stage">
+    <div id="viewport" class="viewport">
+      <div id="sizer" class="sizer">
+        <div id="canvas" class="canvas"></div>
+      </div>
+    </div>
+    <div id="listView" class="list-view" hidden></div>
+    <div id="minimap" class="minimap">
+      <div class="mm-head"><span>Übersicht</span><button class="mm-toggle" title="Minimap ein-/ausklappen">▾</button></div>
+      <div class="mm-canvas"></div>
+    </div>
+  </main>
+
+  <aside id="panel" class="panel" hidden>
+    <button id="panelClose" class="panel-close" title="Schließen (Esc)">✕</button>
+    <div id="panelBody" class="panel-body"></div>
+  </aside>
+
+  <aside id="overview" class="overview" hidden>
+    <header class="ov-head">
+      <nav class="tabs">
+        <button class="tab" data-tab="progress">Fortschritt</button>
+        <button class="tab" data-tab="achievements">Erfolge</button>
+        <button class="tab" data-tab="activity">Aktivität</button>
+      </nav>
+      <button id="overviewClose" class="icon-btn" title="Schließen (Esc)">✕</button>
+    </header>
+    <div id="overviewBody" class="ov-body"></div>
+  </aside>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <input id="importFile" type="file" accept="application/json,.json" hidden>
+  <input id="treeFile" type="file" accept="application/json,.json" hidden>
+
+  <script src="skills.js"></script>
+  <script src="content.js"></script>
+  <script src="exam-questions.js"></script>
+  <script src="lehrstoff.js"></script>
+  <script src="js/core.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/tree.js"></script>
+  <script src="js/panel.js"></script>
+  <script src="js/list.js"></script>
+  <script src="js/report.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/editor.js"></script>
+  <script src="js/exam.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

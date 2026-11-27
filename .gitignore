@@ -1,0 +1,10 @@
+# Gespeicherter Fortschritt (Profile, Backups, angepasster Skilltree) – bleibt lokal
+data/
+progress.json
+
+# Sonstiges
+*.tmp
+node_modules/
+.DS_Store
+Thumbs.db
+~$*.docx
