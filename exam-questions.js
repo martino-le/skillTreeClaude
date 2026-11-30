@@ -4,6 +4,7 @@
  * Die erste Antwort ist jeweils die richtige (wird beim Anzeigen gemischt).
  * Quizfragen aus content.js ohne d gelten in Prüfungen als „leicht“.
  * Im Editor (✏️) unter „Prüfungsfragen“ pro Skill anpassbar.
+ * QI("id", d, …) statt Q(d, …): Frage mit fester ID (schreibt tools/export-questions.js, wenn nötig).
  *
  * Hinweis für neue Fragen: Falsche Antworten sollen plausibel und ungefähr so lang
  * wie die richtige sein – sonst verrät die längste Antwort die Lösung.
@@ -12,6 +13,7 @@
 window.SKILL_EXTRAS = window.SKILL_EXTRAS || {};
 window.SKILL_EXTRAS.exams = (() => {
   const Q = (d, q, ...options) => ({ d, q, options, answer: 0 });
+  const QI = (id, d, q, ...options) => ({ id, d, q, options, answer: 0 });
   return {
     a_lang: [
       Q(1, "Welches Paradigma setzt auf Objekte mit Zustand und Verhalten?", "Objektorientierte Programmierung", "Ereignisgesteuerte Programmierung", "Prozedurale Programmierung", "Logische Programmierung"),

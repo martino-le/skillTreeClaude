@@ -22,6 +22,7 @@ geöffnet zeigt nur einen Hinweis.
 npm test          # alle automatischen Tests (node:test, ohne Abhängigkeiten)
 npm run check     # Herkunft der Anforderungen + Antwortlängen der Fragen
 npm run ci        # beides – so wie GitHub Actions bei jedem Push (.github/workflows/ci.yml)
+npm run export    # Fragen aus der Datenbank in content.js / exam-questions.js schreiben
 ```
 
 Die Tests starten den Server mit einer leeren Datenbank in einem temporären Ordner und prüfen u. a.
@@ -83,8 +84,43 @@ Alles liegt in **`data/skilltree.db`** (SQLite, WAL-Modus). Tabellen:
 - **Umstieg von JSON:** Beim ersten Start werden `data/profiles/`, `accounts.json`, `suggestions.json`,
   `config.json` und ggf. `tree.json` übernommen und danach nach `data/legacy-json/` verschoben (nicht gelöscht).
 - Der Standard-Skilltree kommt aus `skills.js`, `content.js` und `exam-questions.js` und wird beim ersten Start
-  (bzw. mit „Standard“ im Editor) in die Datenbank geladen. Änderungen an diesen Dateien wirken daher erst nach
-  „Standard“ im Editor – oder auf einer neuen Datenbank.
+  in die Datenbank geladen. Danach ist die **Datenbank die Quelle** für den laufenden Betrieb – siehe
+  „Fragen: Datenbank und Dateien“.
+
+## Fragen: Datenbank und Dateien
+
+Die Datenbank enthält die gültigen Fragen (inkl. Editor-Änderungen und freigegebener eingereichter Fragen).
+`content.js` und `exam-questions.js` sind der **versionierte Startinhalt** in Git. Zwei Wege halten beide zusammen:
+
+**Dateien → Datenbank (Abgleich).** Bei jedem Serverstart – und auf Wunsch im Editor über **Standardfragen …**
+mit Vorschau – werden neue und geänderte Fragen aus den Dateien übernommen. Dabei gilt:
+
+| Fall | Ergebnis |
+|---|---|
+| Frage neu in den Dateien | wird hinzugefügt |
+| in den Dateien geändert, in der App nicht | wird aktualisiert |
+| in der App (Editor) geändert | bleibt, wie sie ist |
+| in der App gelöscht | bleibt gelöscht |
+| aus den Dateien entfernt, in der App unverändert | wird entfernt |
+| freigegebene eingereichte Fragen | werden nie angefasst |
+
+Erkannt wird jede Frage an ihrer stabilen ID (aus Skill + Position, z. B. `a_lang.quiz.1`, oder ausdrücklich als
+`id` bzw. `QI("…", …)`). Dafür merkt sich die Datenbank, wie jede Standardfrage beim letzten Abgleich aussah.
+Die Reihenfolge der Antworten spielt keine Rolle. Den ganzen Skilltree auf den Standard zurücksetzen (alle
+Änderungen aus der App gehen verloren) geht weiterhin, aber nur noch ausdrücklich im selben Dialog.
+
+**Datenbank → Dateien (Export).**
+
+```
+npm run export                                 # content.js und exam-questions.js aus der Datenbank schreiben
+node tools/export-questions.js --check         # nur prüfen, ob die Dateien abweichen (Exit-Code 1)
+```
+
+Schreibt alle Fragen und Lernressourcen aus der Datenbank zurück, damit gute Änderungen aus dem Betrieb in Git
+landen (danach `git diff` ansehen und `npm run check`). Kopfkommentare und die Reihenfolge in den Dateien bleiben
+erhalten; Prüfungsfragen stehen mit der richtigen Antwort zuerst. Fragen, deren ID nicht schon aus der Position
+folgt (z. B. freigegebene eingereichte Fragen), bekommen eine feste ID – so erkennt der nächste Abgleich sie
+wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet und nicht exportiert.
 
 ## Funktionen
 
@@ -181,4 +217,6 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `lehrstoff.js` | Aus dem .docx erzeugte Originaltexte (nicht von Hand ändern) |
 | `tools/check-sources.js` | Herkunfts-Check Skilltree ↔ Dokument |
 | `tools/check-questions.js` | Check auf verräterische Antwortlängen |
+| `tools/export-questions.js` | Fragen und Lernressourcen aus der Datenbank zurück in die Dateien schreiben |
+| `server/sync.js` | Abgleich der Standardfragen (Dateien → Datenbank) |
 | `tools/docx-rows.js` | Liest die Tabellenzeilen aus dem .docx (ohne externe Pakete) |

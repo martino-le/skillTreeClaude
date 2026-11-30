@@ -326,9 +326,50 @@
     }
   }
   async function resetTree() {
-    if (!confirm("Skilltree auf den Standard (LehrstoffLehrjahre.docx) zurücksetzen? Eigene Änderungen gehen verloren (eine Sicherung wird angelegt).")) return;
-    try { ST.applyTree(await ST.store.resetTree()); } catch (e) { return ST.toast("⚠️", e.message, "err"); }
+    if (!confirm("Den GANZEN Skilltree auf den Standard zurücksetzen?\n\nAlle Änderungen aus dem Editor und alle freigegebenen eingereichten Fragen gehen verloren. Vorher wird eine Sicherung der Datenbank angelegt.")) return false;
+    try { ST.applyTree(await ST.store.resetTree()); } catch (e) { ST.toast("⚠️", e.message, "err"); return false; }
     ST.toast("↺", "Standard-Skilltree wiederhergestellt");
+    return true;
+  }
+
+  // Standardfragen aus den Dateien übernehmen, ohne Editor-Änderungen zu überschreiben
+  async function syncDialog() {
+    const m = ST.modal("↻ Standardfragen abgleichen", `<p class="muted">Lade Vorschau …</p>`, { wide: true });
+    const body = m.querySelector(".modal-body");
+    let p;
+    try { p = await ST.store.syncPreview(); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    const kind = (k) => (k === "exam" ? "Prüfung" : "Quiz");
+    const list = (title, items, note) => items.length ? `<h3>${title} <span class="muted">(${items.length})</span></h3>
+      ${note ? `<p class="muted small">${note}</p>` : ""}
+      <ul class="sync-list">${items.slice(0, 50).map((x) => `<li><span class="chip">${esc(x.skillTitle)} · ${kind(x.kind)}</span> ${esc(x.q)}${x.reason ? ` <span class="muted small">(${esc(x.reason)})</span>` : ""}</li>`).join("")}
+      ${items.length > 50 ? `<li class="muted">… und ${items.length - 50} weitere</li>` : ""}</ul>` : "";
+    body.innerHTML = `<p class="small">Übernimmt neue und geänderte Fragen aus <code>content.js</code> und <code>exam-questions.js</code>.
+        Fragen, die im Editor geändert oder gelöscht wurden, und freigegebene eingereichte Fragen bleiben unverändert.
+        Der Abgleich läuft auch automatisch bei jedem Serverstart.</p>
+      ${p.changes ? "" : `<p class="ok">✓ Alles aktuell – ${p.unchanged} Standardfragen stimmen mit den Dateien überein.</p>`}
+      ${list("Neu", p.added)}
+      ${list("Aktualisiert", p.updated)}
+      ${list("Entfernt", p.removed, "In den Dateien gelöscht und in der Datenbank unverändert.")}
+      ${list("Bleiben wie im Editor geändert", p.keptChanged, "Diese Fragen wurden in der App bearbeitet – die Fassung aus den Dateien wird nicht übernommen.")}
+      ${list("Bleiben gelöscht", p.keptDeleted, "Im Editor gelöscht – werden nicht wieder hinzugefügt.")}
+      ${list("Übersprungen", p.skipped)}
+      <div class="p-actions">
+        <button class="btn primary" data-apply ${p.changes ? "" : "disabled"}>Abgleichen (${p.changes} Änderung${p.changes === 1 ? "" : "en"})</button>
+        <button class="btn" data-cancel>Schließen</button>
+        <span class="grow"></span>
+        <button class="btn danger small" data-fullreset title="Alles verwerfen und den Standard-Skilltree laden">Ganzen Skilltree zurücksetzen …</button>
+      </div>`;
+    body.querySelector("[data-cancel]").addEventListener("click", () => m.close());
+    body.querySelector("[data-apply]").addEventListener("click", async (e) => {
+      e.target.disabled = true;
+      try {
+        const r = await ST.store.syncApply();
+        ST.applyTree(r.tree);
+        m.close();
+        ST.toast("↻", `Standardfragen abgeglichen: ${r.added.length} neu, ${r.updated.length} aktualisiert, ${r.removed.length} entfernt`);
+      } catch (ex) { e.target.disabled = false; ST.toast("⚠️", ex.message, "err"); }
+    });
+    body.querySelector("[data-fullreset]").addEventListener("click", async () => { if (await resetTree()) m.close(); });
   }
 
   $("#editNew").addEventListener("click", newNode);
@@ -336,7 +377,7 @@
   $("#editExport").addEventListener("click", exportTree);
   $("#editImport").addEventListener("click", () => $("#treeFile").click());
   $("#treeFile").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importTree(f); });
-  $("#editReset").addEventListener("click", resetTree);
+  $("#editReset").addEventListener("click", syncDialog);
   $("#editDone").addEventListener("click", () => toggle(false));
 
   ST.editor = { toggle, renderForm, newNode, textToQuiz, quizToText };

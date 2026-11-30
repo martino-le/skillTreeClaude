@@ -16,7 +16,8 @@ const fs = require("fs");
 const path = require("path");
 const Shared = require("../js/shared.js");
 const DB = require("./db");
-const { ROOT } = require("./defaults");
+const Sync = require("./sync");
+const { ROOT, loadDefaultTree } = require("./defaults");
 
 const ROLES = ["lehrling", "trainer"];
 const PW_MIN = 6;
@@ -41,6 +42,13 @@ const now = () => new Date().toISOString();
 function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRAINER_PIN, backupEveryMs = 24 * 3600e3 } = {}) {
   const store = DB.open(dataDir, { log });
   const { users } = store;
+
+  // Standardfragen aus den Dateien abgleichen (ändert nichts, was im Editor bearbeitet wurde)
+  try {
+    const p = Sync.apply(store, loadDefaultTree());
+    if (p.changes) log(`Standardfragen abgeglichen: ${p.added.length} neu, ${p.updated.length} aktualisiert, ${p.removed.length} entfernt.`);
+    if (p.keptChanged.length) log(`${p.keptChanged.length} im Editor geänderte Standardfrage(n) wurden nicht überschrieben.`);
+  } catch (e) { log("Abgleich der Standardfragen fehlgeschlagen:", e.message); }
 
   // ── Passwörter & PIN ───────────────────────────────────
   const hashSecret = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString("hex");
@@ -324,6 +332,17 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
         store.backup(path.join(dataDir, "backups", "db"));
         store.tx(() => store.resetTree());
         return ok({ ok: true, tree: store.readTree() });
+      }
+    }
+
+    // Standardfragen abgleichen: GET = Vorschau, POST = ausführen (nur Trainer)
+    if (p === "/api/tree/sync") {
+      requireTrainer(user);
+      if (m === "GET") return ok(Sync.summary(Sync.plan(store, loadDefaultTree())));
+      if (m === "POST") {
+        store.backup(path.join(dataDir, "backups", "db"));
+        const r = Sync.summary(Sync.apply(store, loadDefaultTree()));
+        return ok({ ...r, tree: store.readTree() });
       }
     }
 

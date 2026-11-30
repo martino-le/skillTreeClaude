@@ -123,6 +123,8 @@
     async loadTree() { return (await req("GET", "api/tree")).tree; },
     async saveTree(data) { return (await req("PUT", "api/tree", data)).tree; },
     async resetTree() { return (await req("DELETE", "api/tree")).tree; },
+    syncPreview() { return req("GET", "api/tree/sync"); },
+    syncApply() { return req("POST", "api/tree/sync", {}); },
 
     // ── Eingereichte Fragen ──
     async listSuggestions() { return (await req("GET", "api/suggestions")).suggestions; },

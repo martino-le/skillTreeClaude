@@ -4,6 +4,7 @@
  * Im Editor (✏️) lassen sich beide pro Skill anpassen.
  *
  * Quiz: { q: Frage, options: [Antworten], answer: Index der richtigen Antwort }
+ *       optional id: feste ID der Frage (schreibt tools/export-questions.js, wenn nötig)
  * (Die Antworten werden beim Anzeigen gemischt.)
  */
 window.SKILL_EXTRAS = {

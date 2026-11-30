@@ -25,6 +25,7 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { loadDefaultTree } = require("./defaults");
+const Sync = require("./sync");
 
 const SCHEMA_VERSION = 1;
 const SCHEMA = `
@@ -223,8 +224,10 @@ function open(dataDir, { log = console.log } = {}) {
   }
 
   function resetTree() {
-    writeTree(loadDefaultTree());
+    const def = loadDefaultTree();
+    writeTree(def);
     setMeta("tree_custom", false);
+    setMeta(Sync.BASELINE_KEY, Sync.baselineOf(def));
   }
   const treeIsCustom = () => !!getMeta("tree_custom", false);
   const markTreeCustom = () => setMeta("tree_custom", true);

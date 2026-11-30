@@ -19,9 +19,9 @@ function loadDefaultTree() {
   const ex = JSON.parse(JSON.stringify(ctx.window.SKILL_EXTRAS || {}));
   for (const n of d.nodes) {
     n.resources = (ex.resources && ex.resources[n.id]) || n.resources || [];
-    // Stabile IDs für die Standardfragen
-    n.quiz = ((ex.quizzes && ex.quizzes[n.id]) || n.quiz || []).map((q, i) => ({ id: `${n.id}.quiz.${i + 1}`, ...q }));
-    n.exam = ((ex.exams && ex.exams[n.id]) || n.exam || []).map((q, i) => ({ id: `${n.id}.exam.${i + 1}`, ...q }));
+    // Stabile IDs: ausdrücklich angegeben (id / QI(...)), sonst aus Skill + Position
+    n.quiz = ((ex.quizzes && ex.quizzes[n.id]) || n.quiz || []).map((q, i) => ({ ...q, id: q.id || `${n.id}.quiz.${i + 1}` }));
+    n.exam = ((ex.exams && ex.exams[n.id]) || n.exam || []).map((q, i) => ({ ...q, id: q.id || `${n.id}.exam.${i + 1}` }));
   }
   d.renames = d.renames || {};
   return d;
