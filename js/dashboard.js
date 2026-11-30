@@ -13,6 +13,7 @@
     const T = ST.tree;
     const s = ST.normalizeState(p.data);
     ST.migrateState(s);
+    ST.game.evaluateAchievements(s);
     const sum = (ns) => {
       const a = ns.reduce((x, n) => x + ST.doneCount(n, s), 0), b = ns.reduce((x, n) => x + n.reqs.length, 0);
       return pct(a, b);

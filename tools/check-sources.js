@@ -19,9 +19,10 @@
  * Grenze: Der Textvergleich ist eine Wort-Heuristik. Er erkennt erfundene oder
  * vertauschte Inhalte, ersetzt aber nicht das Gegenlesen der Formulierungen.
  *
- * Ist ein im Editor angepasster Skilltree vorhanden (data/tree.json), wird er
- * ebenfalls geprüft; dort sind Anforderungen ohne Quelle als „eigene“ erlaubt,
- * werden aber aufgelistet.
+ * Ist eine Datenbank vorhanden (data/skilltree.db, ggf. mit im Editor geändertem
+ * Skilltree), wird deren Skilltree ebenfalls geprüft; dort sind Anforderungen ohne
+ * Quelle als „eigene“ erlaubt, werden aber aufgelistet.
+ * Optional: --data <Ordner> für eine andere Datenbank.
  */
 const fs = require("fs");
 const path = require("path");
@@ -32,7 +33,8 @@ const ROOT = path.join(__dirname, "..");
 const DOCX = path.join(ROOT, "LehrstoffLehrjahre.docx");
 const skillsArg = process.argv.indexOf("--skills");
 const SKILLS = skillsArg > 0 ? path.resolve(process.argv[skillsArg + 1]) : path.join(ROOT, "skills.js");
-const CUSTOM = path.join(ROOT, "data", "tree.json");
+const dataArg = process.argv.indexOf("--data");
+const DB_FILE = path.join(dataArg > 0 ? path.resolve(process.argv[dataArg + 1]) : path.join(ROOT, "data"), "skilltree.db");
 const OUT = path.join(ROOT, "lehrstoff.js");
 const write = process.argv.includes("--write");
 
@@ -106,11 +108,12 @@ function check(tree, label, { allowCustom }) {
 
 const results = [];
 results.push(["skills.js (Standard)", check(loadDefaultTree(), "skills.js", { allowCustom: false })]);
-if (fs.existsSync(CUSTOM)) {
+if (fs.existsSync(DB_FILE)) {
   try {
-    results.push(["data/tree.json (Editor)", check(JSON.parse(fs.readFileSync(CUSTOM, "utf8")), "tree.json", { allowCustom: true })]);
+    const { readTreeFile } = require("../server/db");
+    results.push(["Datenbank (data/skilltree.db)", check(readTreeFile(DB_FILE), "Datenbank", { allowCustom: true })]);
   } catch (e) {
-    errors.push(`data/tree.json nicht lesbar: ${e.message}`);
+    errors.push(`Datenbank nicht lesbar: ${e.message}`);
   }
 }
 

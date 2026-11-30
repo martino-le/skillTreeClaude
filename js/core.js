@@ -100,18 +100,6 @@ window.ST = (() => {
   ST.saveFilters = () => ST.lsSet("st-filters", ST.ui.filters);
 
   // ── Skilltree-Daten & Modell ──────────────────────────
-  ST.defaultTreeData = () => {
-    const d = ST.clone(window.SKILL_DATA);
-    const ex = window.SKILL_EXTRAS || {};
-    for (const n of d.nodes) {
-      n.resources = (ex.resources && ex.resources[n.id]) ? ST.clone(ex.resources[n.id]) : (n.resources || []);
-      n.quiz = (ex.quizzes && ex.quizzes[n.id]) ? ST.clone(ex.quizzes[n.id]) : (n.quiz || []);
-      n.exam = (ex.exams && ex.exams[n.id]) ? ST.clone(ex.exams[n.id]) : (n.exam || []);
-    }
-    d.renames = d.renames || {};
-    return d;
-  };
-
   ST.buildModel = (data) => {
     ST.treeData = data;
     const tracks = data.tracks.map((t) => ({ ...t }));
@@ -280,31 +268,9 @@ window.ST = (() => {
 
   // ── Filter ────────────────────────────────────────────
   ST.SEM_LABELS = { s1: "1. Semester", s2: "2. Semester", ziel: "Ziel (Lehrjahresziel)", none: "Ohne Angabe" };
-  ST.semTags = (r) => {
-    const w = r.wann || "";
-    const tags = new Set();
-    if (/ziel/i.test(w)) tags.add("ziel");
-    const m = w.match(/(\d)\.?\s*(?:[–-]\s*(\d)\.?\s*)?Semester/i);
-    if (m) {
-      tags.add("s" + m[1]);
-      if (m[2]) for (let i = +m[1] + 1; i <= +m[2]; i++) tags.add("s" + i);
-    }
-    if (!tags.size) tags.add("none");
-    return tags;
-  };
-  // Semester (1/2) eines Skills innerhalb seines Lehrjahres, abgeleitet aus „Wann“ der Anforderungen:
-  // „1. Semester“ → 1, „2. Semester“ und Lehrjahresziele → 2, ohne Angabe → beide.
-  ST.nodeSemesters = (n) => {
-    const s = new Set();
-    for (const r of n.reqs) {
-      const t = ST.semTags(r);
-      if (t.has("s1")) s.add(1);
-      if (t.has("s2") || t.has("ziel")) s.add(2);
-      if (t.has("none")) { s.add(1); s.add(2); }
-    }
-    if (!s.size) { s.add(1); s.add(2); }
-    return s;
-  };
+  // Semester-Logik ist mit dem Server geteilt (js/shared.js)
+  ST.semTags = (r) => window.STShared.semTags(r);
+  ST.nodeSemesters = (n) => window.STShared.nodeSemesters(n);
   ST.werTags = (r) => (r.wer || "").split(/[\s,/()]+/).map((x) => x.trim()).filter(Boolean);
   ST.allWer = () => {
     const set = new Set();
@@ -352,7 +318,9 @@ window.ST = (() => {
 
   // ── Änderungen, Undo/Redo ─────────────────────────────
   const undoStack = [], redoStack = [];
-  const snap = () => JSON.stringify({ checked: ST.state.checked, notes: ST.state.notes, quiz: ST.state.quiz, achievements: ST.state.achievements, exams: ST.state.exams });
+  // Rückgängig betrifft nur, was man selbst ändern kann (Haken, Notizen) – Quiz- und
+  // Prüfungsergebnisse vergibt der Server und lassen sich nicht zurücknehmen.
+  const snap = () => JSON.stringify({ checked: ST.state.checked, notes: ST.state.notes, achievements: ST.state.achievements });
   const restore = (j) => Object.assign(ST.state, JSON.parse(j));
 
   ST.mutate = (label, fn) => {

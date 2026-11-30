@@ -150,5 +150,20 @@
     });
   }
 
-  ST.auth = { show, logout, changeOwnPassword, resetPassword, createAccount };
+  // Vollbild-Hinweis statt App (kein Server bzw. Ladefehler)
+  function notice(title, html) {
+    document.body.classList.add("auth-mode");
+    const wrap = document.createElement("div");
+    wrap.id = "auth";
+    wrap.className = "auth";
+    wrap.innerHTML = `<div class="auth-card">
+        <div class="auth-brand"><div class="brand-mark">★</div><div><h1>Skilltree</h1><p class="muted small">Applikationsentwicklung · Lj 1–4</p></div></div>
+        <h2 class="auth-title">${esc(title)}</h2>${html}</div>`;
+    document.body.appendChild(wrap);
+  }
+  const offline = () => notice("Server nicht erreichbar", `<p class="small">Der Skilltree braucht den Server – dort liegen Anmeldung, Daten und die Bewertung von Quiz und Prüfungen.</p>
+    <p class="small">Starte ihn im Projektordner mit <code>node server.js</code> (oder <code>start.bat</code>) und öffne dann <a href="http://localhost:8080">http://localhost:8080</a>.</p>`);
+  const fatal = (msg) => notice("Fehler beim Laden", `<p class="small err">${esc(msg)}</p><p class="small"><button class="btn" onclick="location.reload()">Neu laden</button></p>`);
+
+  ST.auth = { show, logout, changeOwnPassword, resetPassword, createAccount, offline, fatal };
 })();

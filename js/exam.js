@@ -4,14 +4,16 @@
  *   - Fachfragen: Quiz- und Prüfungsfragen der Skills (content.js, exam-questions.js)
  *   - Lehrplanfragen: automatisch aus den Skill-Elementen erzeugt
  *     (Anforderung ↔ Skill, Voraussetzungen, Abhängigkeiten)
- * Ergebnisse werden im Profil gespeichert (state.exams).
+ * Fragen auswählen und bewerten macht der Server (die Lösungen kennt nur er);
+ * der Browser zählt nur die verfügbaren Fragen und zeigt die Prüfung an.
  */
 (() => {
   "use strict";
   const ST = window.ST;
   const { esc, pct, fmtDate, fmtDateTime } = ST;
 
-  const LEVELS = { 1: "Leicht", 2: "Mittel", 3: "Schwer", mix: "Gemischt" };
+  const SH = window.STShared;
+  const LEVELS = SH.LEVELS;
   const LEVEL_HINT = {
     1: "Grundbegriffe und Zuordnungen",
     2: "Anwendung und Zusammenhänge",
@@ -19,112 +21,16 @@
     mix: "Fragen aller Schwierigkeitsstufen"
   };
   const COUNTS = [5, 10, 15, 20, 30];
-  // Österreichische Notenskala
-  const GRADES = [
-    { min: 89, g: 1, name: "Sehr gut" },
-    { min: 76, g: 2, name: "Gut" },
-    { min: 63, g: 3, name: "Befriedigend" },
-    { min: 50, g: 4, name: "Genügend" },
-    { min: 0, g: 5, name: "Nicht genügend" }
-  ];
-  const gradeOf = (p) => GRADES.find((x) => p >= x.min);
-  const gradeName = (g) => GRADES.find((x) => x.g === g).name;
+  const gradeName = SH.gradeName;
   const semLabel = (y, s) => `${y}. Lehrjahr · ${s}. Semester`;
-  const shuffle = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const sample = (arr, n) => shuffle(arr).slice(0, n);
+  const shuffle = (a) => SH.shuffle(a);
 
-  // ── Semester & Fragenpool ─────────────────────────────
-  function semesters() {
-    const T = ST.tree;
-    return T.years.flatMap((y) => [1, 2].map((s) => ({
-      year: y, sem: s, key: `${y}-${s}`,
-      nodes: T.nodes.filter((n) => n.year === y && ST.nodeSemesters(n).has(s))
-    })));
-  }
+  // ── Semester & Fragenpool (nur zum Zählen – ohne Lösungen) ──
+  const semesters = () => SH.semesters(ST.tree);
   const semByKey = (k) => semesters().find((s) => s.key === k);
-
-  const validQ = (q) => q && q.q && Array.isArray(q.options) && q.options.length >= 2 && q.answer >= 0 && q.answer < q.options.length;
-
-  function fachQuestions(nodes) {
-    return nodes.flatMap((n) => [
-      ...n.quiz.filter(validQ).map((q) => ({ ...q, d: q.d || 1 })),
-      ...n.exam.filter(validQ).map((q) => ({ ...q, d: q.d || 2 }))
-    ].map((q) => ({ q: q.q, options: q.options, answer: q.answer, d: q.d, node: n.id, kind: "fach" })));
-  }
-
-  // Lehrplanfragen aus den Skill-Elementen des Semesters
-  function genQuestions(nodes) {
-    const T = ST.tree, out = [];
-    const uniq = (correct, cands, n = 3) => {
-      const seen = new Set([correct]);
-      const res = [];
-      for (const c of shuffle(cands)) { if (!seen.has(c)) { seen.add(c); res.push(c); } if (res.length === n) break; }
-      return res;
-    };
-    for (const n of nodes) {
-      const others = nodes.filter((o) => o !== n);
-      // leicht: Anforderung → Skill (Ablenker bevorzugt aus anderen Bereichen)
-      if (others.length >= 2) {
-        for (const r of n.reqs) {
-          const pool = [...shuffle(others.filter((o) => o.track !== n.track)), ...shuffle(others.filter((o) => o.track === n.track))].map((o) => o.title);
-          const ds = uniq(n.title, pool.slice(0, 6));
-          if (ds.length >= 2) out.push({ d: 1, kind: "lehrplan", node: n.id, q: `Zu welchem Skill gehört die Anforderung „${r.t}“?`, options: [n.title, ...ds], answer: 0 });
-        }
-      }
-      // mittel: Skill → Anforderung
-      const otherReqs = others.flatMap((o) => o.reqs.map((r) => r.t));
-      for (const r of n.reqs) {
-        const ds = uniq(r.t, otherReqs.filter((t) => !n.reqs.some((x) => x.t === t)));
-        if (ds.length >= 2) out.push({ d: 2, kind: "lehrplan", node: n.id, q: `Welche Anforderung gehört zum Skill „${n.title}“?`, options: [r.t, ...ds], answer: 0 });
-      }
-      // schwer: Voraussetzungen und Abhängigkeiten
-      if (!n.requiresAll) {
-        const related = new Set([n.id, ...ST.ancestors(n.id), ...ST.descendants(n.id)]);
-        const earlier = T.nodes.filter((o) => !related.has(o.id) && !o.requiresAll && o.year <= n.year).map((o) => o.title);
-        for (const p of n.prereqs) {
-          const ds = uniq(T.byId[p].title, earlier);
-          if (ds.length >= 2) out.push({ d: 3, kind: "lehrplan", node: n.id, q: `Welcher Skill ist eine direkte Voraussetzung für „${n.title}“?`, options: [T.byId[p].title, ...ds], answer: 0 });
-        }
-        const later = T.nodes.filter((o) => !related.has(o.id) && !o.requiresAll && o.year >= n.year).map((o) => o.title);
-        for (const dId of n.dependents) {
-          if (T.byId[dId].requiresAll) continue;
-          const ds = uniq(T.byId[dId].title, later);
-          if (ds.length >= 2) out.push({ d: 3, kind: "lehrplan", node: n.id, q: `Welcher Skill baut direkt auf „${n.title}“ auf?`, options: [T.byId[dId].title, ...ds], answer: 0 });
-        }
-      }
-    }
-    return out;
-  }
-
-  function pool(sem, level, gen) {
-    const all = [...fachQuestions(sem.nodes), ...(gen ? genQuestions(sem.nodes) : [])];
-    return level === "mix" ? all : all.filter((q) => String(q.d) === String(level));
-  }
-  function counts(sem, gen) {
-    const all = [...fachQuestions(sem.nodes), ...(gen ? genQuestions(sem.nodes) : [])];
-    return { 1: all.filter((q) => q.d === 1).length, 2: all.filter((q) => q.d === 2).length, 3: all.filter((q) => q.d === 3).length, mix: all.length };
-  }
-
-  // Auswahl: reihum über die Skills (breite Abdeckung), Fachfragen zuerst
-  function pick(questions, count) {
-    const groups = new Map();
-    for (const q of questions) groups.set(q.node, [...(groups.get(q.node) || []), q]);
-    for (const [k, list] of groups) {
-      const s = shuffle(list);
-      groups.set(k, [...s.filter((q) => q.kind === "fach"), ...s.filter((q) => q.kind !== "fach")]);
-    }
-    const order = shuffle([...groups.keys()]);
-    const res = [];
-    while (res.length < count) {
-      let added = false;
-      for (const k of order) {
-        const list = groups.get(k);
-        if (list.length && res.length < count) { res.push(list.shift()); added = true; }
-      }
-      if (!added) break;
-    }
-    return shuffle(res).map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) }));
-  }
+  const fachQuestions = (nodes) => SH.fachQuestions(nodes, { requireAnswer: false });
+  const pool = (sem, level, gen) => SH.examPool(ST.tree, sem, level, gen, { requireAnswer: false });
+  const counts = (sem, gen) => SH.examCounts(ST.tree, sem, gen, { requireAnswer: false });
 
   // ── Zustand ───────────────────────────────────────────
   let modal = null, view = "setup", run = null, last = null;
@@ -145,6 +51,7 @@
   }
 
   function open(key) {
+    if (ST.user && ST.store.profileId !== ST.user.id) return ST.toast("📝", "Semesterprüfungen kann nur der Lehrling selbst ablegen. Die Ergebnisse siehst du in der Übersicht und im Ausbildungsnachweis.");
     if (key) cfg.key = key;
     if (!cfg.key || !semByKey(cfg.key)) cfg.key = defaultKey();
     view = "setup";
@@ -199,7 +106,7 @@
         <label class="ex-custom">eigene: <input type="number" min="1" max="${avail}" value="${n}" data-countinput></label></div>
       <label class="f-check"><input type="checkbox" data-gen ${cfg.gen ? "checked" : ""}> Lehrplanfragen einbeziehen <span class="muted">(automatisch aus den Skills erzeugt, z. B. „Zu welchem Skill gehört die Anforderung …?“)</span></label>
 
-      <div class="p-actions"><button class="btn primary" data-start ${n ? "" : "disabled"}>▶ Prüfung starten · ${n} Frage${n === 1 ? "" : "n"} · ${LEVELS[cfg.level]}</button>
+      <div class="p-actions"><button class="btn primary" data-start ${n && !starting ? "" : "disabled"}>▶ Prüfung starten · ${n} Frage${n === 1 ? "" : "n"} · ${LEVELS[cfg.level]}</button>
         ${n < (cfg.count === "all" ? avail : cfg.count) ? `<span class="muted small">Nur ${avail} Fragen verfügbar.</span>` : ""}</div>
 
       ${history.length ? `<h3>Bisherige Prüfungen</h3>
@@ -237,28 +144,45 @@
     </div>`;
   }
 
-  function start() {
+  let starting = false;
+  async function start() {
     const sem = semByKey(cfg.key);
-    const qs = pool(sem, cfg.level, cfg.gen);
-    const n = cfg.count === "all" ? qs.length : Math.min(cfg.count, qs.length);
-    if (!n) return;
-    run = { year: sem.year, sem: sem.sem, level: cfg.level, gen: cfg.gen, questions: pick(qs, n), answers: {}, i: 0, startedAt: new Date().toISOString() };
-    view = "run";
+    const avail = counts(sem, cfg.gen)[cfg.level];
+    const n = cfg.count === "all" ? avail : Math.min(cfg.count, avail);
+    if (!n || starting) return;
+    starting = true;
     draw();
+    try {
+      const r = await ST.store.startExam({ year: sem.year, sem: sem.sem, level: cfg.level, count: n, gen: cfg.gen });
+      run = { id: r.id, year: r.year, sem: r.sem, level: r.level, gen: r.gen, questions: r.questions.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })), answers: {}, i: 0 };
+      view = "run";
+    } catch (e) {
+      ST.toast("⚠️", "Prüfung konnte nicht gestartet werden: " + e.message, "err");
+    } finally {
+      starting = false;
+      draw();
+    }
   }
 
-  function submit() {
+  let submitting = false;
+  async function submit() {
+    if (submitting) return;
     const open = run.questions.length - Object.keys(run.answers).length;
     if (open && !confirm(`${open} Frage${open === 1 ? " ist" : "n sind"} noch unbeantwortet. Trotzdem abgeben?`)) return;
-    const correct = run.questions.filter((q, i) => run.answers[i] === q.answer).length;
-    const total = run.questions.length;
-    const p = pct(correct, total);
-    const g = gradeOf(p);
-    const rec = { id: ST.uid("x"), year: run.year, sem: run.sem, level: run.level, correct, total, pct: p, grade: g.g, gen: run.gen, at: new Date().toISOString() };
-    last = { rec, run };
-    view = "result";
-    ST.mutate(`Prüfung ${run.year}. Lj · ${run.sem}. Sem. abgeschlossen`, () => { ST.state.exams.push(rec); });
-    draw();
+    submitting = true;
+    try {
+      const r = await ST.store.submitExam(run.id, run.answers);
+      // Lösungen kommen erst mit der Auswertung vom Server
+      r.review.forEach((x, i) => { run.questions[i].answer = x.answer; });
+      last = { rec: r.rec, run };
+      view = "result";
+      const before = ST.derive();
+      ST.state.exams.push(r.rec);
+      ST.afterChange(before);
+      draw();
+    } catch (e) {
+      ST.toast("⚠️", "Abgabe fehlgeschlagen: " + e.message, "err");
+    } finally { submitting = false; }
   }
 
   // ── Ansicht: Ergebnis ─────────────────────────────────
@@ -348,4 +272,5 @@
   }
 
   ST.exam = { open, semesters, summary, gradeName, LEVELS, pool, counts };
+
 })();

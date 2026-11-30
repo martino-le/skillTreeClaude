@@ -2,7 +2,8 @@
 // Wenn die richtige Antwort deutlich länger als alle falschen ist, lässt sie sich ohne Wissen erraten.
 //
 // Start:  node tools/check-questions.js        (Exit-Code 1, wenn auffällige Fragen gefunden werden)
-// Berücksichtigt content.js, exam-questions.js und – falls vorhanden – data/tree.json (Editor-Änderungen).
+// Prüft content.js und exam-questions.js – oder, falls vorhanden, die Fragen in data/skilltree.db
+// (dort landen Änderungen aus dem Editor und freigegebene eingereichte Fragen). Optional: --data <Ordner>.
 const fs = require("fs");
 const path = require("path");
 
@@ -14,17 +15,18 @@ require(path.join(ROOT, "content.js"));
 require(path.join(ROOT, "exam-questions.js"));
 const X = window.SKILL_EXTRAS;
 
-// Fragen je Skill sammeln: aus data/tree.json (falls angepasst), sonst aus den Standarddateien
+// Fragen je Skill sammeln: aus der Datenbank (falls vorhanden), sonst aus den Standarddateien
 let sets = { "Quiz": X.quizzes || {}, "Prüfung": X.exams || {} };
-const treeFile = path.join(ROOT, "data", "tree.json");
-if (fs.existsSync(treeFile)) {
-  const tree = JSON.parse(fs.readFileSync(treeFile, "utf8"));
+const dataArg = process.argv.indexOf("--data");
+const dbFile = path.join(dataArg > 0 ? path.resolve(process.argv[dataArg + 1]) : path.join(ROOT, "data"), "skilltree.db");
+if (fs.existsSync(dbFile)) {
+  const tree = require("../server/db").readTreeFile(dbFile);
   sets = { "Quiz": {}, "Prüfung": {} };
   for (const n of tree.nodes || []) {
     if (n.quiz && n.quiz.length) sets["Quiz"][n.id] = n.quiz;
     if (n.exam && n.exam.length) sets["Prüfung"][n.id] = n.exam;
   }
-  console.log("Hinweis: data/tree.json vorhanden – geprüft werden die Fragen aus dem angepassten Skilltree.\n");
+  console.log("Geprüft werden die Fragen aus der Datenbank (data/skilltree.db).\n");
 }
 
 let problems = 0;

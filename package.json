@@ -1,0 +1,16 @@
+{
+  "name": "skilltree-applikationsentwicklung",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Interaktiver Skilltree für den Lehrberuf Applikationsentwicklung (Lj 1–4)",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"tests/*.test.js\"",
+    "check": "node tools/check-sources.js && node tools/check-questions.js",
+    "ci": "npm run check && npm test"
+  }
+}

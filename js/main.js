@@ -1,6 +1,6 @@
 /*
- * Start & Verdrahtung: Profile, Kopfzeile, Filter, Menü, Theme, Ansicht,
- * Tastatur, Backups, Import/Export.
+ * Start & Verdrahtung: Anmeldung, Profile, Kopfzeile, Filter, Menü, Theme, Ansicht,
+ * Tastatur, Import/Export.
  */
 (() => {
   "use strict";
@@ -33,6 +33,7 @@
     if (mig.moved) ST.toast("🔁", `${mig.moved} gespeicherte Einträge auf neue Skill-IDs übertragen`);
     if (mig.orphaned) ST.toast("ℹ️", `${mig.orphaned} Haken gehören zu Anforderungen, die es nicht mehr gibt – sie werden aufbewahrt`);
     ST.game.evaluateAchievements(); // still nachtragen, ohne Toasts
+    ST.store.markSynced();
   }
 
   ST.switchProfile = async (id) => {
@@ -67,11 +68,7 @@
     $("#profileBtn").classList.toggle("viewing-other", !!foreign);
     const cur = profiles.find((p) => p.id === ST.store.profileId);
     let html = "";
-    if (ST.store.mode !== "server") {
-      html = `<div class="menu-label">Einzelplatz (ohne Server)</div>
-        <button data-pact="rename">✎ Umbenennen …</button>
-        <p class="menu-hint muted small">Anmeldung, Trainer-Funktionen und mehrere Konten gibt es nur mit dem Server (<code>node server.js</code>).</p>`;
-    } else {
+    {
       html = `<div class="menu-label">Angemeldet als</div>
         <div class="menu-user">${isTrainer() ? "🎓" : "🧑‍💻"} <b>${esc(ST.user.name)}</b> <span class="chip">${isTrainer() ? "Trainer*in" : "Lehrling"}</span></div>`;
       if (isTrainer()) {
@@ -233,8 +230,10 @@
         ? `<button data-act="review">📥 Eingereichte Fragen prüfen ${ST.suggest.pendingCount() ? `<span class="count-badge">${ST.suggest.pendingCount()}</span>` : ""}</button>`
         : `<button data-act="suggest">✍️ Eigene Frage einreichen …</button>`}` : ""}
       <hr>
-      <div class="menu-label">Einstellungen (pro Profil)</div>
-      ${cb("quizRequired", "Quiz zum Meistern erforderlich", "Skills mit Quiz gelten erst nach bestandenem Quiz als gemeistert")}
+      ${isTrainer() ? `<div class="menu-label">Für alle Lehrlinge</div>
+      <label class="menu-check" title="Skills mit Quiz gelten erst nach bestandenem Quiz als gemeistert"><input type="checkbox" data-quizreq ${s.quizRequired ? "checked" : ""}> Quiz zum Meistern erforderlich</label>
+      <hr>` : ""}
+      <div class="menu-label">Ansicht</div>
       ${cb("autoCollapse", "Fertige Lehrjahre einklappen", "Vollständig abgeschlossene Lehrjahre automatisch einklappen")}
       <label class="menu-check" title="Sound beim Abhaken und Meistern (gilt für dieses Gerät)"><input type="checkbox" data-sound ${ST.fx.soundOn ? "checked" : ""}> Sound-Effekte</label>
       <hr>
@@ -242,13 +241,22 @@
       <button data-act="undo">↶ Rückgängig <kbd>Strg+Z</kbd></button>
       <button data-act="redo">↷ Wiederherstellen <kbd>Strg+Y</kbd></button>
       <button data-act="export">⬇ Fortschritt exportieren (.json)</button>
-      <button data-act="import">⬆ Fortschritt importieren …</button>
-      <button data-act="backups">🗂 Backups …</button>
-      <button data-act="reset" class="danger">Fortschritt zurücksetzen</button>
+      ${isTrainer() ? `<button data-act="import">⬆ Fortschritt importieren …</button>` : ""}
+      <button data-act="reset" class="danger">Fortschritt zurücksetzen …</button>
       <hr>
       ${isTrainer() ? `<button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>` : ""}
       <button data-act="shortcuts">⌨ Tastenkürzel</button>`;
     $$("#menu [data-act]").forEach((b) => b.addEventListener("click", () => { closeMenus(); menuAction(b.dataset.act); }));
+    const qr = $("#menu [data-quizreq]");
+    if (qr) qr.addEventListener("change", async () => {
+      try {
+        const r = await ST.store.setQuizRequired(qr.checked);
+        const before = ST.derive();
+        ST.state.settings.quizRequired = r.quizRequired;
+        ST.afterChange(before);
+        ST.toast("🧠", r.quizRequired ? "Quiz ist jetzt für alle zum Meistern erforderlich" : "Quiz ist jetzt für alle optional");
+      } catch (e) { qr.checked = !qr.checked; ST.toast("⚠️", e.message, "err"); }
+    });
     const snd = $("#menu [data-sound]");
     if (snd) snd.addEventListener("change", () => ST.fx.setSound(snd.checked));
     $$("#menu [data-setting]").forEach((c) => c.addEventListener("change", () => {
@@ -274,12 +282,7 @@
       case "redo": return ST.redo();
       case "export": return exportProgress();
       case "import": return $("#importFile").click();
-      case "backups": return backupsDialog();
-      case "reset":
-        if (!confirm("Gesamten Fortschritt dieses Profils zurücksetzen (Haken, Notizen, Quizzes, Erfolge)?\nMit Strg+Z rückgängig machbar, solange die Seite offen ist.")) return;
-        return ST.mutate("Fortschritt zurückgesetzt", () => {
-          ST.state.checked = {}; ST.state.notes = {}; ST.state.quiz = {}; ST.state.achievements = {};
-        });
+      case "reset": return resetProgress();
       case "editor": return isTrainer() && ST.editor.toggle();
       case "shortcuts": return shortcuts();
     }
@@ -295,16 +298,24 @@
     ST.download(`skilltree-${slug}-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(out, null, 2));
   }
 
-  function replaceState(raw, label) {
-    ST.mutate(label, () => {
-      const s = ST.normalizeState(raw);
-      s.profile.name = ST.state.profile.name;
-      s.settings = ST.state.settings;
-      Object.assign(ST.state, s);
-      ST.migrateState(ST.state);
-    });
+  // Stand vom Server neu laden und anzeigen
+  async function reloadState() {
+    await loadState(ST.store.profileId);
+    ST.clearHistory();
+    ST.rebuild();
   }
 
+  async function resetProgress() {
+    if (!confirm(`Fortschritt von „${ST.state.profile.name}“ zurücksetzen?\n\nGelöscht werden alle Haken, Notizen und bestandenen Quizzes. Prüfungsergebnisse bleiben erhalten.\nDas kann nicht rückgängig gemacht werden.`)) return;
+    try {
+      await ST.store.flush();
+      await ST.store.resetProgress(ST.store.profileId);
+      await reloadState();
+      ST.toast("↺", "Fortschritt zurückgesetzt");
+    } catch (e) { ST.toast("⚠️", e.message, "err"); }
+  }
+
+  // Import (nur Trainer): ersetzt Haken, Notizen und bestandene Quizzes des angezeigten Profils
   $("#importFile").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
@@ -312,38 +323,15 @@
     try {
       const raw = JSON.parse(await f.text());
       if (!raw || typeof raw.checked !== "object") throw new Error("Feld „checked“ fehlt");
-      if (!confirm(`Fortschritt von „${ST.state.profile.name}“ durch die Datei ersetzen? (Strg+Z macht es rückgängig)`)) return;
-      replaceState(raw, "Fortschritt importiert");
+      if (!confirm(`Fortschritt von „${ST.state.profile.name}“ durch die Datei ersetzen? (Vorher wird automatisch eine Sicherung der Datenbank angelegt.)`)) return;
+      await ST.store.flush();
+      await ST.store.importProgress(ST.store.profileId, raw);
+      await reloadState();
       ST.toast("📥", "Fortschritt importiert");
     } catch (err) {
       alert("Import fehlgeschlagen: " + err.message);
     }
   });
-
-  async function backupsDialog() {
-    const m = ST.modal("🗂 Backups", `<p class="muted">Lade …</p>`);
-    const b = m.querySelector(".modal-body");
-    let list;
-    try { list = await ST.store.listBackups(ST.store.profileId); } catch (e) { b.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-    if (list === null) {
-      b.innerHTML = `<p>Automatische Backups gibt es nur mit dem lokalen Server (<code>node server.js</code>). Ohne Server: Fortschritt regelmäßig über „Exportieren“ sichern.</p>`;
-      return;
-    }
-    b.innerHTML = `<p class="muted small">Der Server sichert den vorherigen Stand automatisch (höchstens alle 2 Minuten, die letzten 30 Versionen) in <code>data/backups/${esc(ST.store.profileId)}/</code>.</p>
-      ${list.length ? `<table class="simple"><thead><tr><th>Zeitpunkt</th><th>Haken</th><th></th></tr></thead><tbody>
-        ${list.map((x) => `<tr><td>${fmtDateTime(x.savedAt)}<br><small class="muted">${esc(x.file)}</small></td><td>${x.checked ?? "?"}</td>
-          <td><button class="btn small" data-restore="${esc(x.file)}">Wiederherstellen</button></td></tr>`).join("")}</tbody></table>`
-      : `<p>Noch keine Backups vorhanden – sie entstehen beim Speichern.</p>`}`;
-    b.querySelectorAll("[data-restore]").forEach((btn) => btn.addEventListener("click", async () => {
-      if (!confirm("Diesen Stand wiederherstellen? Der aktuelle Stand wird dabei selbst gesichert (und Strg+Z macht es rückgängig).")) return;
-      try {
-        const raw = await ST.store.loadBackup(ST.store.profileId, btn.dataset.restore);
-        replaceState(raw, "Backup wiederhergestellt");
-        m.close();
-        ST.toast("🗂", "Backup wiederhergestellt");
-      } catch (e) { ST.toast("⚠️", e.message, "err"); }
-    }));
-  }
 
   function shortcuts() {
     const rows = [
@@ -490,33 +478,25 @@
   (async () => {
     await ST.store.init();
 
-    // Mit Server: erst anmelden
-    if (ST.store.mode === "server") {
-      const sess = ST.store.session || {};
-      if (!sess.user) { ST.auth.show(sess.setup || {}); return; }
-      ST.user = sess.user;
-    }
+    // Ohne Server geht es nicht: Lösungen und Bewertung liegen dort
+    if (ST.store.mode !== "server") { ST.auth.offline(); return; }
+    // Erst anmelden
+    const sess = ST.store.session || {};
+    if (!sess.user) { ST.auth.show(sess.setup || {}); return; }
+    ST.user = sess.user;
 
-    let data = null;
-    try { data = await ST.store.loadTree(); } catch { /* */ }
     try {
-      ST.buildModel(data || ST.defaultTreeData());
+      ST.buildModel(await ST.store.loadTree());
     } catch (e) {
       console.error(e);
-      ST.toast("⚠️", "Angepasster Skilltree fehlerhaft – Standard wird verwendet", "err");
-      ST.buildModel(ST.defaultTreeData());
+      ST.auth.fatal("Der Skilltree konnte nicht geladen werden: " + e.message);
+      return;
     }
 
     profiles = await ST.store.listProfiles();
-    if (!profiles.length && ST.store.mode !== "server") {
-      await ST.store.createProfile("Mein Profil");
-      profiles = await ST.store.listProfiles();
-    }
     // Lehrling: immer das eigene Profil. Trainer: zuletzt angesehenes Profil, sonst das eigene.
     const wanted = ST.lsGet("st-profile");
-    const id = ST.user
-      ? (isTrainer() && profiles.some((p) => p.id === wanted) ? wanted : ST.user.id)
-      : (profiles.some((p) => p.id === wanted) ? wanted : profiles[0].id);
+    const id = isTrainer() && profiles.some((p) => p.id === wanted) ? wanted : ST.user.id;
     ST.store.profileId = id;
     await loadState(id);
     await ST.suggest.load();

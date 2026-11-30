@@ -1,7 +1,7 @@
 /*
  * Editor: Skills anlegen, umbenennen, verschieben, Abhängigkeiten ändern,
  * Anforderungen, Lernressourcen und Quizfragen pflegen, Bereiche (Tracks) verwalten.
- * Der angepasste Skilltree wird als data/tree.json gespeichert (gilt für alle Profile).
+ * Der Skilltree wird in der Datenbank gespeichert (gilt für alle Profile). Nur für Trainer*innen.
  */
 (() => {
   "use strict";
@@ -230,8 +230,7 @@
 
   async function commitTree(data, msg) {
     try {
-      await ST.store.saveTree(data);
-      ST.applyTree(data);
+      ST.applyTree(await ST.store.saveTree(data));
       ST.toast("💾", msg);
     } catch (e) {
       ST.toast("⚠️", "Speichern fehlgeschlagen: " + e.message, "err");
@@ -328,8 +327,7 @@
   }
   async function resetTree() {
     if (!confirm("Skilltree auf den Standard (LehrstoffLehrjahre.docx) zurücksetzen? Eigene Änderungen gehen verloren (eine Sicherung wird angelegt).")) return;
-    await ST.store.resetTree();
-    ST.applyTree(ST.defaultTreeData());
+    try { ST.applyTree(await ST.store.resetTree()); } catch (e) { return ST.toast("⚠️", e.message, "err"); }
     ST.toast("↺", "Standard-Skilltree wiederhergestellt");
   }
 

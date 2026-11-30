@@ -21,7 +21,7 @@
   const S = {
     list: [],
     get isTrainer() { return !!(ST.user && ST.user.role === "trainer"); },
-    get enabled() { return ST.store.mode === "server" && !!ST.user; }
+    get enabled() { return !!ST.user; }
   };
 
   const nodeTitle = (id) => (ST.tree.byId[id] ? ST.tree.byId[id].title : `(gelöschter Skill ${id})`);
@@ -199,28 +199,9 @@
   async function decide(s, status, d, note) {
     const patch = { status, note };
     if (d) Object.assign(patch, { q: d.q, options: d.options, answer: d.answer, kind: d.kind, d: d.d });
-    // Zuerst Status setzen (prüft PIN & Frage am Server), dann Skilltree ändern
+    // Der Server setzt den Status und übernimmt freigegebene Fragen direkt in den Skilltree
     const updated = await ST.store.decideSuggestion(s.id, patch);
-    if (status === "accepted") {
-      try {
-        const data = ST.clone(ST.treeData);
-        const node = data.nodes.find((x) => x.id === s.nodeId);
-        if (!node) throw new Error("Den Skill gibt es nicht mehr");
-        const key = updated.kind === "exam" ? "exam" : "quiz";
-        node[key] = node[key] || [];
-        const already = [...(node.quiz || []), ...(node.exam || [])].some((q) => q.sid === s.id);
-        if (!already) {
-          const q = { q: updated.q, options: updated.options, answer: updated.answer, sid: s.id };
-          node[key].push(key === "exam" ? { d: updated.d, ...q } : q);
-        }
-        await ST.store.saveTree(data);
-        ST.applyTree(data);
-      } catch (e) {
-        // Skilltree konnte nicht gespeichert werden → Vorschlag wieder öffnen
-        try { await ST.store.decideSuggestion(s.id, { status: "pending", note: "" }); } catch { /* */ }
-        throw new Error("Frage konnte nicht in den Skilltree übernommen werden: " + e.message);
-      }
-    }
+    if (status === "accepted") ST.applyTree(await ST.store.loadTree());
     const i = S.list.findIndex((x) => x.id === s.id);
     if (i >= 0) S.list[i] = updated;
     return updated;

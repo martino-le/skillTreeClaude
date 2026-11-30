@@ -1,6 +1,9 @@
 /*
- * Persistenz: Profile (ein JSON je Lehrling), Fortschritt, Backups und angepasster Skilltree.
- * Mit Server (node server.js) → Dateien in ./data, ohne Server → Browser-Speicher (localStorage).
+ * Verbindung zum Server (node server.js). Alle Daten liegen in der Datenbank am Server.
+ *
+ * Fortschritt wird nicht als Ganzes hochgeladen: store.save() vergleicht den aktuellen Stand
+ * mit dem zuletzt gespeicherten und schickt nur die Änderungen (abhaken, Notizen, Ansicht).
+ * Quiz- und Prüfungsergebnisse entstehen ausschließlich am Server.
  */
 (() => {
   "use strict";
@@ -8,14 +11,14 @@
   const json = { "Content-Type": "application/json" };
 
   async function req(method, url, body) {
-    const payload = body ? JSON.stringify(body) : undefined;
+    const payload = body !== undefined ? JSON.stringify(body) : undefined;
     // keepalive: Speichern klappt auch noch beim Schließen des Tabs (bis 64 KB)
-    const r = await fetch(url, { method, headers: body ? json : undefined, body: payload, cache: "no-store", keepalive: !!payload && payload.length < 60000 });
+    const r = await fetch(url, { method, headers: payload ? json : undefined, body: payload, cache: "no-store", credentials: "same-origin", keepalive: !!payload && payload.length < 60000 });
     if (!r.ok) {
       if (r.status === 401 && ST.user) { ST.toast("🔒", "Sitzung abgelaufen – bitte neu anmelden", "err"); setTimeout(() => location.reload(), 1500); }
       let msg = r.status;
       try { msg = (await r.json()).error || msg; } catch { /* */ }
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), { status: r.status });
     }
     return r.json();
   }
@@ -28,82 +31,60 @@
     if (title) el.title = title;
   }
 
-  const LOCAL_HINT = "Kein Server aktiv: Daten liegen im Browser-Speicher (Einzelplatz, ohne Anmeldung und ohne Trainer-Funktionen). Mit „node server.js“ starten, um als JSON-Dateien zu speichern – oder über ⋯ ▸ Exportieren sichern.";
+  // Vergleichbarer Ausschnitt des Zustands
+  const snapshot = (s) => ({
+    checked: { ...s.checked },
+    notes: Object.fromEntries(Object.entries(s.notes).map(([k, v]) => [k, JSON.stringify({ text: v.text || "", links: v.links || [] })])),
+    settings: JSON.stringify({ autoCollapse: !!s.settings.autoCollapse, collapsed: s.settings.collapsed || {} })
+  });
+
+  function diff(prev, cur) {
+    const set = Object.keys(cur.checked).filter((k) => !(k in prev.checked));
+    const unset = Object.keys(prev.checked).filter((k) => !(k in cur.checked));
+    const upsert = {}, remove = [];
+    for (const [k, v] of Object.entries(cur.notes)) if (prev.notes[k] !== v) upsert[k] = JSON.parse(v);
+    for (const k of Object.keys(prev.notes)) if (!(k in cur.notes)) remove.push(k);
+    const out = {};
+    if (set.length || unset.length) out.checks = { set, unset };
+    if (Object.keys(upsert).length || remove.length) out.notes = { upsert, remove };
+    if (prev.settings !== cur.settings) out.settings = JSON.parse(cur.settings);
+    return Object.keys(out).length ? out : null;
+  }
 
   const store = {
-    mode: "local",
+    mode: "server",
+    session: null,
     profileId: null,
     timer: null,
+    synced: null,      // zuletzt gespeicherter Stand (snapshot)
+    busy: null,
 
     async init() {
-      if (location.protocol.startsWith("http")) {
-        try {
-          this.session = await req("GET", "api/session");
-          this.mode = "server";
-        } catch { this.mode = "local"; }
-      }
-      if (this.mode === "local") {
-        // Alten Einzelspeicher übernehmen
-        const legacy = ST.lsGet("skilltree-progress-v1");
-        if (legacy && !ST.lsGet("st-profiles")) {
-          ST.lsSet("st-profiles", [{ id: "mein-profil", name: "Mein Profil" }]);
-          ST.lsSet("st-progress-mein-profil", { ...legacy, profile: { name: "Mein Profil" } });
-        }
-      }
-      this.showSaved();
+      if (!location.protocol.startsWith("http")) { this.mode = "offline"; return; }
+      try { this.session = await req("GET", "api/session"); }
+      catch { this.mode = "offline"; }
     },
 
-    showSaved() {
-      if (this.mode === "server") setSave("Gespeichert", "ok", `Gespeichert in data/profiles/${this.profileId || "…"}.json`);
-      else setSave("Nur im Browser", "warn", LOCAL_HINT);
-    },
+    showSaved() { setSave("Gespeichert", "ok", "Gespeichert in der Datenbank (data/skilltree.db)"); },
 
-    // ── Anmeldung (nur Server) ──
-    session: null,
+    // ── Anmeldung ──
     login(name, password, claim = false) { return req("POST", "api/login", { name, password, claim }); },
     register(name, password) { return req("POST", "api/register", { name, password }); },
     setupTrainer(name, password, pin) { return req("POST", "api/setup-trainer", { name, password, pin }); },
     logout() { return req("POST", "api/logout", {}); },
     createAccount(name, password, role) { return req("POST", "api/accounts", { name, password, role }); },
     updateAccount(id, patch) { return req("PATCH", "api/accounts/" + encodeURIComponent(id), patch); },
+    setQuizRequired(on) { return req("PUT", "api/settings", { quizRequired: !!on }); },
 
     // ── Profile ──
-    async listProfiles() {
-      if (this.mode === "server") return (await req("GET", "api/profiles")).profiles;
-      return ST.lsGet("st-profiles", []);
-    },
-    async createProfile(name) {
-      const list = ST.lsGet("st-profiles", []);
-      if (list.some((p) => ST.sameName(p.name, name))) throw new Error(`Den Namen „${name}“ gibt es schon`);
-      const id = ST.uid("p");
-      list.push({ id, name });
-      ST.lsSet("st-profiles", list);
-      ST.lsSet("st-progress-" + id, { ...ST.emptyState(), profile: { name } });
-      return { id, name };
-    },
-    async renameProfile(id, name) {
-      if (this.mode === "server") return req("PATCH", "api/profiles/" + id, { name });
-      if (ST.lsGet("st-profiles", []).some((p) => p.id !== id && ST.sameName(p.name, name))) throw new Error(`Den Namen „${name}“ gibt es schon`);
-      const list = ST.lsGet("st-profiles", []).map((p) => (p.id === id ? { ...p, name } : p));
-      ST.lsSet("st-profiles", list);
-      const d = ST.lsGet("st-progress-" + id, {});
-      ST.lsSet("st-progress-" + id, { ...d, profile: { name } });
-    },
-    async deleteProfile(id) {
-      if (this.mode === "server") return req("DELETE", "api/profiles/" + id);
-      ST.lsSet("st-profiles", ST.lsGet("st-profiles", []).filter((p) => p.id !== id));
-      try { localStorage.removeItem("st-progress-" + id); } catch { /* */ }
-    },
+    async listProfiles() { return (await req("GET", "api/profiles")).profiles; },
+    renameProfile(id, name) { return req("PATCH", "api/profiles/" + encodeURIComponent(id), { name }); },
+    deleteProfile(id) { return req("DELETE", "api/profiles/" + encodeURIComponent(id)); },
 
     // ── Fortschritt ──
-    async loadProgress(id) {
-      if (this.mode === "server") return req("GET", "api/progress/" + id);
-      return ST.lsGet("st-progress-" + id);
-    },
-    async loadAll() {
-      if (this.mode === "server") return (await req("GET", "api/progress-all")).profiles;
-      return ST.lsGet("st-profiles", []).map((p) => ({ ...p, data: ST.lsGet("st-progress-" + p.id) }));
-    },
+    loadProgress(id) { return req("GET", "api/progress/" + encodeURIComponent(id)); },
+    async loadAll() { return (await req("GET", "api/progress-all")).profiles; },
+    markSynced() { this.synced = ST.state ? snapshot(ST.state) : null; },
     save() {
       clearTimeout(this.timer);
       setSave("Speichert …", "");
@@ -112,77 +93,46 @@
     async flush() {
       clearTimeout(this.timer);
       this.timer = null;
-      if (!this.profileId || !ST.state) return;
-      ST.state.updatedAt = new Date().toISOString();
+      if (this.busy) await this.busy.catch(() => {});
+      if (!this.profileId || !ST.state || !this.synced) return;
+      const cur = snapshot(ST.state);
+      const ops = diff(this.synced, cur);
+      if (!ops) return this.showSaved();
       const id = this.profileId;
-      const data = ST.clone(ST.state);
-      if (this.mode !== "server") {
-        ST.lsSet("st-progress-" + id, data);
-        return this.showSaved();
-      }
+      this.busy = req("PATCH", "api/progress/" + encodeURIComponent(id), ops);
       try {
-        await req("PUT", "api/progress/" + id, data);
+        const r = await this.busy;
+        this.synced = cur;
+        // Zeitpunkte vom Server übernehmen (der Server bestimmt, wann abgehakt wurde)
+        if (id === this.profileId) for (const [k, at] of Object.entries(r.checked || {})) if (ST.state.checked[k]) { ST.state.checked[k] = at; this.synced.checked[k] = at; }
         this.showSaved();
-      } catch {
-        ST.lsSet("st-unsaved-" + id, data);
-        setSave("Speichern fehlgeschlagen", "err", "Server nicht erreichbar – Änderung liegt vorerst nur im Browser-Speicher");
-      }
+      } catch (e) {
+        setSave("Speichern fehlgeschlagen", "err", e.message);
+        ST.toast("⚠️", "Speichern fehlgeschlagen: " + e.message, "err");
+      } finally { this.busy = null; }
     },
+    resetProgress(id) { return req("DELETE", "api/progress/" + encodeURIComponent(id)); },
+    importProgress(id, raw) { return req("PUT", "api/progress/" + encodeURIComponent(id), raw); },
 
-    // ── Backups (nur Server) ──
-    async listBackups(id) {
-      if (this.mode !== "server") return null;
-      return (await req("GET", "api/backups/" + id)).backups;
-    },
-    async loadBackup(id, file) {
-      return req("GET", `api/backups/${id}/${encodeURIComponent(file)}`);
-    },
+    // ── Quiz & Prüfungen (Bewertung am Server) ──
+    submitQuiz(nodeId, answers) { return req("POST", "api/quiz/" + encodeURIComponent(nodeId), { answers }); },
+    startExam(cfg) { return req("POST", "api/exams", cfg); },
+    submitExam(id, answers) { return req("POST", "api/exams/" + encodeURIComponent(id) + "/submit", { answers }); },
 
-    // ── Skilltree (Editor) ──
-    async loadTree() {
-      if (this.mode === "server") {
-        const r = await req("GET", "api/tree");
-        return r.custom ? r.tree : null;
-      }
-      return ST.lsGet("st-tree");
-    },
-    async saveTree(data) {
-      if (this.mode === "server") return req("PUT", "api/tree", data);
-      ST.lsSet("st-tree", data);
-    },
-    async resetTree() {
-      if (this.mode === "server") return req("DELETE", "api/tree");
-      try { localStorage.removeItem("st-tree"); } catch { /* */ }
-    },
+    // ── Skilltree ──
+    async loadTree() { return (await req("GET", "api/tree")).tree; },
+    async saveTree(data) { return (await req("PUT", "api/tree", data)).tree; },
+    async resetTree() { return (await req("DELETE", "api/tree")).tree; },
 
     // ── Eingereichte Fragen ──
-    async listSuggestions() {
-      if (this.mode === "server") return (await req("GET", "api/suggestions")).suggestions;
-      return ST.lsGet("st-suggestions", []);
-    },
-    async createSuggestion(s) {
-      if (this.mode === "server") return req("POST", "api/suggestions", s);
-      const item = { ...s, id: ST.uid("s"), status: "pending", createdAt: new Date().toISOString() };
-      ST.lsSet("st-suggestions", [...ST.lsGet("st-suggestions", []), item]);
-      return item;
-    },
-    async decideSuggestion(id, patch) {
-      if (this.mode === "server") return req("PATCH", "api/suggestions/" + encodeURIComponent(id), patch);
-      const list = ST.lsGet("st-suggestions", []);
-      const i = list.findIndex((x) => x.id === id);
-      if (i < 0) throw new Error("Vorschlag nicht gefunden");
-      const next = { ...list[i], ...patch, note: patch.note || "" };
-      if (patch.status === "pending") { delete next.decidedAt; delete next.decidedBy; } else next.decidedAt = new Date().toISOString();
-      list[i] = next;
-      ST.lsSet("st-suggestions", list);
-      return next;
-    },
-    async deleteSuggestion(id) {
-      if (this.mode === "server") return req("DELETE", "api/suggestions/" + encodeURIComponent(id));
-      ST.lsSet("st-suggestions", ST.lsGet("st-suggestions", []).filter((x) => x.id !== id));
-    }
+    async listSuggestions() { return (await req("GET", "api/suggestions")).suggestions; },
+    createSuggestion(s) { return req("POST", "api/suggestions", s); },
+    decideSuggestion(id, patch) { return req("PATCH", "api/suggestions/" + encodeURIComponent(id), patch); },
+    deleteSuggestion(id) { return req("DELETE", "api/suggestions/" + encodeURIComponent(id)); }
   };
 
   ST.store = store;
   ST.setSave = setSave;
+  ST.storeDiff = diff;   // für Tests
+  ST.storeSnapshot = snapshot;
 })();

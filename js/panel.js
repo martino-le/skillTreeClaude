@@ -100,21 +100,27 @@
     const res = ST.state.quiz[n.id];
     const reqsDone = ST.reqsDone(n);
     const required = ST.state.settings.quizRequired;
+    const foreign = ST.user && ST.store.profileId !== ST.user.id;
     let inner;
     if (quiz && quiz.nodeId === n.id) {
       inner = `<ol class="quiz-q">${quiz.items.map((it, qi) => {
         const r = quiz.result;
         return `<li class="${r ? (r[qi] ? "right" : "wrong") : ""}"><div class="qq">${esc(it.q)}</div>
-          ${it.order.map((oi) => `<label class="qopt ${r && oi === it.answer ? "correct" : ""}">
-            <input type="radio" name="q${qi}" value="${oi}" data-qi="${qi}" ${quiz.answers[qi] === oi ? "checked" : ""} ${r ? "disabled" : ""}>
+          ${it.order.map((oi) => `<label class="qopt ${r && quiz.solution && oi === quiz.solution[it.id] ? "correct" : ""}">
+            <input type="radio" name="q${qi}" value="${oi}" data-qi="${qi}" ${quiz.answers[qi] === oi ? "checked" : ""} ${r || quiz.sending ? "disabled" : ""}>
             <span>${esc(it.options[oi])}</span></label>`).join("")}</li>`;
       }).join("")}</ol>
       <div class="p-actions">
         ${quiz.result
           ? `${quiz.result.every(Boolean) ? `<span class="ok">✓ Alle richtig!</span>` : `<span class="err">${quiz.result.filter(Boolean).length}/${quiz.items.length} richtig</span> <button class="btn" data-quizstart>Nochmal versuchen</button>`}
              <button class="btn" data-quizclose>Schließen</button>`
-          : `<button class="btn primary" data-quizcheck>Auswerten</button><button class="btn" data-quizclose>Abbrechen</button>`}
-      </div>`;
+          : `<button class="btn primary" data-quizcheck ${quiz.sending ? "disabled" : ""}>${quiz.sending ? "Wird ausgewertet …" : "Auswerten"}</button><button class="btn" data-quizclose>Abbrechen</button>`}
+      </div>
+      ${quiz.result && !quiz.solution ? `<p class="muted small">Falsch beantwortete Fragen sind markiert. Die richtigen Antworten siehst du, sobald alle stimmen.</p>` : ""}`;
+    } else if (foreign) {
+      inner = res && res.passed
+        ? `<p class="ok">✓ Bestanden am ${fmtDate(res.at)}</p>`
+        : `<p class="muted small">Noch nicht bestanden. Das Quiz kann nur der Lehrling selbst ablegen.</p>`;
     } else if (res && res.passed) {
       inner = `<p class="ok">✓ Bestanden am ${fmtDate(res.at)} <span class="muted">(+${ST.game.QUIZ_XP} XP)</span></p>
         <button class="btn" data-quizstart="practice">Erneut üben</button>`;
@@ -284,16 +290,30 @@
     body.querySelectorAll("[data-quizclose]").forEach((b) => b.addEventListener("click", () => { quiz = null; render(); }));
     body.querySelectorAll("input[data-qi]").forEach((r) => r.addEventListener("change", () => { quiz.answers[r.dataset.qi] = Number(r.value); }));
     const check = body.querySelector("[data-quizcheck]");
-    if (check) check.addEventListener("click", () => {
+    if (check) check.addEventListener("click", async () => {
       if (Object.keys(quiz.answers).length < quiz.items.length) return ST.toast("❓", "Bitte alle Fragen beantworten");
-      quiz.result = quiz.items.map((it, i) => quiz.answers[i] === it.answer);
-      const ok = quiz.result.every(Boolean);
-      if (ok && !quiz.practice) {
-        ST.mutate("Quiz bestanden", () => {
-          ST.state.quiz[n.id] = { passed: true, at: new Date().toISOString(), score: quiz.items.length, total: quiz.items.length };
-        });
-        ST.toast("🧠", `Quiz bestanden: ${n.title}  +${ST.game.QUIZ_XP} XP`, "gold");
-      } else render();
+      const cur = quiz;
+      cur.sending = true;
+      render();
+      try {
+        // Bewertet wird am Server – der Browser kennt die Lösungen nicht
+        await ST.store.flush();
+        const r = await ST.store.submitQuiz(n.id, Object.fromEntries(cur.items.map((it, i) => [it.id, cur.answers[i]])));
+        cur.sending = false;
+        cur.result = cur.items.map((it) => !!r.results[it.id]);
+        cur.solution = r.solution;
+        const wasPassed = !!(ST.state.quiz[n.id] && ST.state.quiz[n.id].passed);
+        if (r.passed && r.quiz && !wasPassed) {
+          const before = ST.derive();
+          ST.state.quiz[n.id] = r.quiz;
+          ST.afterChange(before);
+          ST.toast("🧠", `Quiz bestanden: ${n.title}  +${ST.game.QUIZ_XP} XP`, "gold");
+        } else render();
+      } catch (e) {
+        cur.sending = false;
+        render();
+        ST.toast("⚠️", e.message, "err");
+      }
     });
   }
 

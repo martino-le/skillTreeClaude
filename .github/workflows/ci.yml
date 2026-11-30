@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ["22", "24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Herkunft der Anforderungen prüfen
+        run: node tools/check-sources.js
+      - name: Antwortlängen der Fragen prüfen
+        run: node tools/check-questions.js
+      - name: Syntax aller Skripte prüfen
+        shell: bash
+        run: for f in server.js server/*.js js/*.js tools/*.js tests/*.js *.js; do node --check "$f" || exit 1; done
+      - name: Tests
+        run: npm test

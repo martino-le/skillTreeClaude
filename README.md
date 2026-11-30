@@ -4,14 +4,29 @@ Interaktiver Skilltree zum Lehrstoff aus `LehrstoffLehrjahre.docx` (Lehrjahr 1�
 
 ## Starten
 
+Voraussetzung: **Node.js 22.13 oder neuer** (für das eingebaute `node:sqlite`). Externe Pakete gibt es keine.
+
 ```
 node server.js
 ```
 oder Doppelklick auf `start.bat`, dann http://localhost:8080 öffnen.
-Optional: `node server.js --port 3000 --data <Ordner>` (z. B. zum Testen mit einer Kopie der Daten).
+Optional: `node server.js --port 3000 --data <Ordner>` (z. B. zum Testen mit einer Kopie der Daten),
+`HOST=0.0.0.0` um im Netzwerk erreichbar zu sein (dann unbedingt hinter einem HTTPS-Proxy betreiben).
 
-Ohne Server (index.html direkt geöffnet) läuft die App als **Einzelplatz** im Browser-Speicher – ohne Anmeldung,
-ohne Trainer-Funktionen und ohne Backups; über **⋯ ▸ Fortschritt exportieren** sichern.
+Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
+geöffnet zeigt nur einen Hinweis.
+
+## Tests & Prüfungen
+
+```
+npm test          # alle automatischen Tests (node:test, ohne Abhängigkeiten)
+npm run check     # Herkunft der Anforderungen + Antwortlängen der Fragen
+npm run ci        # beides – so wie GitHub Actions bei jedem Push (.github/workflows/ci.yml)
+```
+
+Die Tests starten den Server mit einer leeren Datenbank in einem temporären Ordner und prüfen u. a.
+Anmeldung und Rechte, dass Lösungen nie an Lehrlinge gehen, die Bewertung von Quiz und Prüfungen,
+das Speichern einzelner Änderungen, eingereichte Fragen, den Editor und die Übernahme alter JSON-Daten.
 
 ## Anmeldung & Rollen (mit Server)
 
@@ -31,19 +46,45 @@ Beim Öffnen erscheint eine Anmeldeseite (Name + Passwort, mind. 6 Zeichen). Die
   Passwort festgelegt. Trainer*innen sehen diese Profile im Profil-Menü mit „ohne Passwort“ und können vorab
   selbst ein Passwort festlegen.
 - Passwort vergessen → ein*e Trainer*in legt im Profil-Menü ein neues fest. Alle Trainer-Passwörter vergessen →
-  den Eintrag mit `"role": "trainer"` in `data/accounts.json` entfernen und das Trainer-Konto neu einrichten.
+  in der Datenbank alle Trainer-Konten auf Lehrling setzen
+  (`UPDATE users SET role = 'lehrling' WHERE role = 'trainer'`) und das Trainer-Konto neu einrichten.
 - Die Rechte prüft der Server bei jeder Anfrage – nicht nur die Oberfläche.
+
+## Sicherheit der Ergebnisse
+
+- **Lösungen bleiben am Server.** `content.js`, `exam-questions.js` und `skills.js` werden nicht ausgeliefert;
+  Lehrlinge bekommen die Fragen ohne richtige Antwort. Nur Trainer*innen sehen die Lösungen (für den Editor).
+- **Bewertet wird am Server.** Beim Quiz schickt der Browser nur die gewählten Antworten; der Server prüft,
+  ob alle Anforderungen abgehakt sind, wertet aus und speichert ein bestandenes Quiz. Bei Fehlern werden nur
+  die falschen Fragen markiert – die Lösungen gibt es erst, wenn alles stimmt.
+- **Semesterprüfungen** zieht der Server (Fragen ohne Lösungen an den Browser), die Abgabe wird dort bewertet und
+  ist nur einmal möglich. Erst danach gibt es die Auswertung mit den richtigen Antworten.
+- **Fortschritt wird in einzelnen Änderungen gespeichert** (abhaken, Notiz, Ansicht). Ein kompletter Stand lässt
+  sich nur von Trainer*innen einspielen (Import). Wann etwas abgehakt wurde, bestimmt der Server.
+- Ob ein Quiz zum Meistern nötig ist, stellen Trainer*innen für alle ein (⋯ ▸ Quiz zum Meistern erforderlich).
 
 ## Daten (Ordner `data/`)
 
-| Datei | Inhalt |
+Alles liegt in **`data/skilltree.db`** (SQLite, WAL-Modus). Tabellen:
+
+| Tabelle | Inhalt |
 |---|---|
-| `data/profiles/<id>.json` | Fortschritt je Profil: Haken (mit Datum), Notizen, Nachweis-Links, Quizzes, Erfolge, Einstellungen |
-| `data/accounts.json` | Konten: Rolle und Passwort (nur als gesalzener scrypt-Hash) je Profil |
-| `data/tree.json` | Nur wenn im Editor geändert: angepasster Skilltree (gilt für alle Profile) |
-| `data/backups/<id>/` | Automatische Sicherungen (höchstens alle 2 Min., die letzten 30) |
-| `data/suggestions.json` | Eingereichte Fragen der Lehrlinge mit Status (in Prüfung/freigegeben/nicht übernommen) |
-| `data/config.json` | Schlüssel zum Signieren der Sitzungen, alte Trainer-PIN (nur als Hash) |
+| `users` | Konten: Name (eindeutig), Rolle, Passwort als gesalzener scrypt-Hash, Ansicht-Einstellungen |
+| `tracks`, `skills`, `skill_prereqs`, `requirements`, `questions` | der Skilltree inkl. Lösungen der Fragen |
+| `checks`, `notes` | abgehakte Anforderungen (mit Zeitpunkt) und Notizen/Nachweis-Links je Konto |
+| `quiz_results`, `quiz_attempts` | bestandene Quizzes und alle Versuche |
+| `exam_attempts` | Semesterprüfungen (laufend/abgegeben) mit gezogenen Fragen, Antworten und Note |
+| `suggestions` | eingereichte Fragen mit Status (in Prüfung/freigegeben/nicht übernommen) |
+| `meta` | Sitzungsschlüssel, alte Trainer-PIN (Hash), „Quiz erforderlich“, Baum-Titel |
+
+- **Sicherungen:** beim Start, täglich und vor riskanten Änderungen (Skilltree speichern/zurücksetzen, Import,
+  Konto löschen) als `data/backups/db/skilltree-<Zeitpunkt>.db` (die letzten 14). Wiederherstellen: Server
+  stoppen, gewünschte Datei als `data/skilltree.db` kopieren, Server starten.
+- **Umstieg von JSON:** Beim ersten Start werden `data/profiles/`, `accounts.json`, `suggestions.json`,
+  `config.json` und ggf. `tree.json` übernommen und danach nach `data/legacy-json/` verschoben (nicht gelöscht).
+- Der Standard-Skilltree kommt aus `skills.js`, `content.js` und `exam-questions.js` und wird beim ersten Start
+  (bzw. mit „Standard“ im Editor) in die Datenbank geladen. Änderungen an diesen Dateien wirken daher erst nach
+  „Standard“ im Editor – oder auf einer neuen Datenbank.
 
 ## Funktionen
 
@@ -68,7 +109,8 @@ Beim Öffnen erscheint eine Anmeldeseite (Name + Passwort, mind. 6 Zeichen). Die
   Lehrlinge Quiz- oder Prüfungsfragen einreichen und sehen dort den Status sowie die Rückmeldung.
 - **Eingereichte Fragen prüfen** (nur Trainer*innen, ⋯ ▸ Eingereichte Fragen prüfen): bei Bedarf überarbeiten
   (Text, Antworten, Quiz/Prüfung, Schwierigkeit) und freigeben oder nicht übernehmen – mit optionaler Rückmeldung.
-  Freigegebene Fragen werden in den Skilltree übernommen (`data/tree.json`).
+  Freigegebene Fragen werden in den Skilltree übernommen (in der Datenbank).
+- **Fortschritt zurücksetzen** (Haken, Notizen, Quizzes; Prüfungsergebnisse bleiben) – nicht rückgängig zu machen
 - **Ausbildungsnachweis** – druckbarer Bericht (⋯ ▸ Ausbildungsnachweis), als PDF speicherbar
 - **Trainer-Übersicht** (nur Trainer*innen): alle Lehrlinge im Vergleich; Profil-Menü ▸ Lehrling wählen zeigt dessen Fortschritt
 - **Editor** (nur Trainer*innen, ⋯ ▸ Skilltree bearbeiten): Skills, Anforderungen, Abhängigkeiten, Bereiche, Ressourcen, Quizfragen
@@ -89,8 +131,8 @@ node tools/check-sources.js --write   # nach Änderungen am Dokument: lehrstoff.
 Der Check liest das .docx direkt und schlägt fehl (Exit-Code 1), wenn eine Anforderung keine oder eine
 ungültige Quelle hat, eine Dokumentzeile nirgends vorkommt, ein Text kaum zur Quellzeile passt
 (< 25 % gemeinsame Wörter) oder `lehrstoff.js` veraltet ist. Abweichungen bei Lehrjahr/Lernort und
-25–50 % Überschneidung werden als Hinweise zum Gegenlesen ausgegeben. Im Editor angelegte Anforderungen
-(`data/tree.json`) gelten als „eigene Anforderung“ und werden aufgelistet.
+25–50 % Überschneidung werden als Hinweise zum Gegenlesen ausgegeben. Gibt es eine Datenbank, wird auch deren
+Skilltree geprüft; im Editor angelegte Anforderungen gelten dort als „eigene Anforderung“ und werden aufgelistet.
 
 Nur die Anforderungen stammen aus dem Dokument – Skill-Gruppierung, Titel, Beschreibungen, Abhängigkeiten,
 Quizfragen und Lernressourcen sind redaktionell ergänzt.
@@ -116,9 +158,10 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `skills.js` | Standard-Skilltree: Bereiche, Skills, Abhängigkeiten, Anforderungen |
 | `content.js` | Lernressourcen und Quizfragen je Skill |
 | `exam-questions.js` | Prüfungsfragen je Skill mit Schwierigkeit (d: 1–3) |
-| `js/exam.js` | Semesterprüfungen |
+| `js/exam.js` | Semesterprüfungen (Anzeige; Auswahl und Bewertung am Server) |
+| `js/shared.js` | Gemeinsame Logik für Browser und Server: Semester, Notenskala, Fragenpool |
 | `js/core.js` | Datenmodell, Status, Filter, Migration, Undo |
-| `js/store.js` | Speichern (Server-API bzw. Browser-Speicher) |
+| `js/store.js` | Verbindung zum Server; speichert nur Änderungen |
 | `js/game.js` | XP, Ränge, Erfolge, Übersicht, Heatmap, Zeitleiste |
 | `js/tree.js` | Baum-Layout, Minimap, Zoom, Pfeiltasten |
 | `js/panel.js` | Seitenleiste: Anforderungen, Notizen, Quiz, Ressourcen |
@@ -130,7 +173,11 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/report.js` | Ausbildungsnachweis |
 | `js/dashboard.js` | Trainer-Übersicht |
 | `js/main.js` | Start, Kopfzeile, Menüs, Tastatur |
-| `server.js` | Lokaler Server ohne Abhängigkeiten (inkl. Anmeldung und Rechteprüfung) |
+| `server.js` | Startet den Server |
+| `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Quiz- und Prüfungsbewertung, Editor, eingereichte Fragen |
+| `server/db.js` | SQLite-Schema, Skilltree lesen/schreiben, Fortschritt, Sicherung, Übernahme alter JSON-Daten |
+| `server/defaults.js` | Lädt den Standard-Skilltree aus skills.js, content.js, exam-questions.js |
+| `tests/` | Automatische Tests (`npm test`) |
 | `lehrstoff.js` | Aus dem .docx erzeugte Originaltexte (nicht von Hand ändern) |
 | `tools/check-sources.js` | Herkunfts-Check Skilltree ↔ Dokument |
 | `tools/check-questions.js` | Check auf verräterische Antwortlängen |

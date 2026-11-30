@@ -1,0 +1,548 @@
+/*
+ * HTTP-Server und API. Ohne externe Abhängigkeiten.
+ *
+ * Grundsätze
+ *  - Jede Anfrage außer Anmeldung braucht ein gültiges Sitzungs-Cookie (HttpOnly, signiert).
+ *  - Lehrlinge sehen und ändern nur das eigene Profil; Trainer*innen alle.
+ *  - Lösungen der Quiz- und Prüfungsfragen verlassen den Server nur für Trainer*innen
+ *    (Editor) bzw. nach der Abgabe als Auswertung. Bewertet wird ausschließlich hier.
+ *  - Fortschritt wird in einzelnen Änderungen gespeichert (abhaken, Notiz, Einstellung),
+ *    nie als kompletter, vom Browser gelieferter Stand.
+ */
+"use strict";
+const http = require("http");
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const Shared = require("../js/shared.js");
+const DB = require("./db");
+const { ROOT } = require("./defaults");
+
+const ROLES = ["lehrling", "trainer"];
+const PW_MIN = 6;
+const SESSION_DAYS = 30;
+const COOKIE = "st_session";
+const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const NODE_RE = /^[\w.-]{1,64}$/;
+const REQ_RE = /^[\w.-]{1,160}$/;
+const MAX_SUGGESTIONS = 5000;
+const EXAM_TTL_MS = 24 * 3600e3;
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8" };
+// Nur diese Dateien werden ausgeliefert – content.js, exam-questions.js und skills.js (mit Lösungen) bleiben am Server
+const STATIC_RE = /^\/(index\.html|styles\.css|lehrstoff\.js|js\/[\w-]+\.js)$/;
+const SEC_HEADERS = { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" };
+
+const httpError = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
+const str = (v, max) => String(v ?? "").trim().slice(0, max);
+const cleanName = (n) => String(n || "").trim().replace(/\s+/g, " ").slice(0, 80);
+const now = () => new Date().toISOString();
+
+function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRAINER_PIN, backupEveryMs = 24 * 3600e3 } = {}) {
+  const store = DB.open(dataDir, { log });
+  const { users } = store;
+
+  // ── Passwörter & PIN ───────────────────────────────────
+  const hashSecret = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString("hex");
+  const eqBuf = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
+  function pwError(pw) {
+    if (typeof pw !== "string" || pw.length < PW_MIN) return `Das Passwort braucht mindestens ${PW_MIN} Zeichen`;
+    if (pw.length > 200) return "Das Passwort ist zu lang";
+    return null;
+  }
+  function setPassword(id, pw) {
+    const salt = crypto.randomBytes(16).toString("hex");
+    users.setPassword(id, salt, hashSecret(pw, salt));
+  }
+  function checkPassword(id, pw) {
+    const s = users.secret(id);
+    if (!s || !s.pw_hash || typeof pw !== "string") return false;
+    return eqBuf(Buffer.from(hashSecret(pw, s.pw_salt), "hex"), Buffer.from(s.pw_hash, "hex"));
+  }
+  const pinIsSet = () => !!trainerPinEnv || !!store.getMeta("trainer_pin");
+  function checkPin(pin) {
+    if (typeof pin !== "string" || !pin) return false;
+    if (trainerPinEnv) return eqBuf(Buffer.from(pin), Buffer.from(trainerPinEnv));
+    const c = store.getMeta("trainer_pin");
+    if (!c || !c.salt || !c.hash) return false;
+    return eqBuf(Buffer.from(hashSecret(pin, c.salt), "hex"), Buffer.from(c.hash, "hex"));
+  }
+
+  // ── Sitzungen ──────────────────────────────────────────
+  const b64 = (buf) => buf.toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const sign = (data) => b64(crypto.createHmac("sha256", store.getMeta("session_secret")).update(data).digest());
+  function sessionCookie(id) {
+    const u = users.get(id);
+    const exp = Date.now() + SESSION_DAYS * 86400e3;
+    const data = `${id}.${exp}.${u ? u.pwv : 0}`;
+    return `${COOKIE}=${data}.${sign(data)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}`;
+  }
+  const clearCookie = () => `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`;
+  function getUser(req) {
+    if (req._user !== undefined) return req._user;
+    req._user = null;
+    const m = String(req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+    if (!m) return null;
+    const parts = m[1].split(".");
+    if (parts.length !== 4) return null;
+    const [id, exp, pwv, sig] = parts;
+    if (!eqBuf(Buffer.from(sig), Buffer.from(sign(`${id}.${exp}.${pwv}`)))) return null;
+    if (Number(exp) < Date.now()) return null;
+    const u = users.get(id);
+    if (!u || !u.hasPassword || String(u.pwv) !== pwv) return null;
+    req._user = { id: u.id, name: u.name, role: u.role };
+    return req._user;
+  }
+  const publicUser = (u) => u && { id: u.id, name: u.name, role: u.role };
+
+  // Schutz gegen Durchprobieren: max. 10 Fehlversuche je 10 Minuten und Adresse
+  const fails = new Map();
+  const failKey = (req) => req.socket.remoteAddress || "?";
+  function guardFails(req) {
+    const e = fails.get(failKey(req));
+    if (e && e.n >= 10 && Date.now() - e.t < 10 * 60e3) throw httpError(429, "Zu viele Fehlversuche – bitte in einigen Minuten erneut versuchen");
+  }
+  function noteFail(req) {
+    const e = fails.get(failKey(req));
+    if (!e || Date.now() - e.t > 10 * 60e3) fails.set(failKey(req), { n: 1, t: Date.now() });
+    else e.n++;
+  }
+
+  // ── HTTP-Hilfen ────────────────────────────────────────
+  function send(res, status, body, type = TYPES[".json"], headers = {}) {
+    res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...SEC_HEADERS, ...headers });
+    res.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+  }
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      let body = "";
+      req.on("data", (c) => {
+        body += c;
+        if (body.length > 5_000_000) { reject(httpError(413, "Anfrage zu groß")); req.destroy(); }
+      });
+      req.on("end", () => {
+        try { resolve(body ? JSON.parse(body) : {}); } catch { reject(httpError(400, "Ungültiges JSON")); }
+      });
+      req.on("error", reject);
+    });
+  }
+  const need = (cond, status, msg) => { if (!cond) throw httpError(status, msg); };
+  const requireTrainer = (u) => need(u.role === "trainer", 403, "Nur für Trainer*innen");
+  const requireAccess = (u, id) => need(u.role === "trainer" || u.id === id, 403, "Kein Zugriff auf dieses Profil");
+  const requireProfile = (id) => { need(ID_RE.test(id), 400, "Ungültige ID"); const p = users.get(id); need(p, 404, "Profil nicht gefunden"); return p; };
+  function validName(name) {
+    const clean = cleanName(name);
+    need(clean.length >= 2, 400, "Bitte einen Namen mit mindestens 2 Zeichen eingeben");
+    return clean;
+  }
+
+  // ── Fragen säubern (eingereichte Fragen) ───────────────
+  function cleanQuestion(b) {
+    const q = str(b.q, 500);
+    need(q.length >= 3, 400, "Frage fehlt oder ist zu kurz");
+    need(Array.isArray(b.options), 400, "Antworten fehlen");
+    const options = b.options.map((o) => str(o, 300));
+    need(options.length >= 2 && options.length <= 6, 400, "2 bis 6 Antworten nötig");
+    need(!options.some((o) => !o), 400, "Leere Antwort");
+    need(new Set(options.map((o) => o.toLowerCase())).size === options.length, 400, "Antworten doppelt");
+    const answer = Number(b.answer);
+    need(Number.isInteger(answer) && answer >= 0 && answer < options.length, 400, "Richtige Antwort fehlt");
+    return { q, options, answer, kind: b.kind === "exam" ? "exam" : "quiz", d: [1, 2, 3].includes(Number(b.d)) ? Number(b.d) : 2 };
+  }
+
+  // ── Modell des aktuellen Baums (für Prüfungen) ─────────
+  const sanitizeTree = (t) => ({ ...t, nodes: t.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })), exam: n.exam.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })) })) });
+
+  // ── Routen ─────────────────────────────────────────────
+  async function api(req, res, p) {
+    const m = req.method;
+    let r;
+    const ok = (body, status = 200, headers) => send(res, status, body, TYPES[".json"], headers);
+
+    // Anmeldung
+    if (p === "/api/session" && m === "GET") {
+      return ok({ user: publicUser(getUser(req)), setup: { trainerExists: users.trainerExists(), pinSet: pinIsSet() }, settings: { quizRequired: !!store.getMeta("quiz_required", true) } });
+    }
+    if (p === "/api/login" && m === "POST") {
+      guardFails(req);
+      const { name, password, claim } = await readBody(req);
+      const u = users.byName(name);
+      if (!u) { noteFail(req); throw httpError(401, "Name oder Passwort falsch"); }
+      if (!u.hasPassword) {
+        // Profil aus der Zeit vor den Konten: Passwort wird beim ersten Anmelden festgelegt
+        need(u.role !== "trainer", 403, "Für dieses Trainer-Konto fehlt ein Passwort");
+        if (!claim) throw httpError(409, "Für dieses Profil wurde noch kein Passwort festgelegt", { needsPassword: true });
+        const err = pwError(password);
+        need(!err, 400, err);
+        setPassword(u.id, password);
+        return ok({ user: publicUser(u), created: true }, 200, { "Set-Cookie": sessionCookie(u.id) });
+      }
+      if (!checkPassword(u.id, password)) { noteFail(req); throw httpError(401, "Name oder Passwort falsch"); }
+      return ok({ user: publicUser(u) }, 200, { "Set-Cookie": sessionCookie(u.id) });
+    }
+    if (p === "/api/logout" && m === "POST") return ok({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+    if (p === "/api/register" && m === "POST") {
+      const { name, password } = await readBody(req);
+      const clean = validName(name);
+      need(!users.nameTaken(clean), 409, `Den Namen „${clean}“ gibt es schon – bitte einen anderen wählen (z. B. mit Nachnamen)`);
+      const err = pwError(password);
+      need(!err, 400, err);
+      const id = store.tx(() => { const uid = users.create({ name: clean }); setPassword(uid, password); return uid; });
+      return ok({ user: publicUser(users.get(id)) }, 201, { "Set-Cookie": sessionCookie(id) });
+    }
+    if (p === "/api/setup-trainer" && m === "POST") {
+      need(!users.trainerExists(), 409, "Es gibt bereits ein Trainer-Konto – bitte dort anmelden");
+      guardFails(req);
+      const { name, password, pin } = await readBody(req);
+      if (pinIsSet() && !checkPin(String(pin || ""))) { noteFail(req); throw httpError(403, "Trainer-PIN falsch"); }
+      const clean = validName(name);
+      need(!users.nameTaken(clean), 409, `Den Namen „${clean}“ gibt es schon – bitte einen anderen wählen`);
+      const err = pwError(password);
+      need(!err, 400, err);
+      const id = store.tx(() => { const uid = users.create({ name: clean, role: "trainer" }); setPassword(uid, password); return uid; });
+      return ok({ user: publicUser(users.get(id)) }, 201, { "Set-Cookie": sessionCookie(id) });
+    }
+
+    // Ab hier nur mit Anmeldung
+    const user = getUser(req);
+    if (!user) throw httpError(401, "Bitte anmelden");
+
+    // Einstellungen für alle (nur Trainer)
+    if (p === "/api/settings" && m === "PUT") {
+      requireTrainer(user);
+      const b = await readBody(req);
+      if (typeof b.quizRequired === "boolean") store.setMeta("quiz_required", b.quizRequired);
+      return ok({ quizRequired: !!store.getMeta("quiz_required", true) });
+    }
+
+    // Konten
+    if (p === "/api/accounts" && m === "POST") {
+      requireTrainer(user);
+      const { name, password, role } = await readBody(req);
+      const clean = validName(name);
+      need(!users.nameTaken(clean), 409, `Den Namen „${clean}“ gibt es schon`);
+      const err = pwError(password);
+      need(!err, 400, err);
+      const id = store.tx(() => { const uid = users.create({ name: clean, role: ROLES.includes(role) ? role : "lehrling" }); setPassword(uid, password); return uid; });
+      return ok(publicUser(users.get(id)), 201);
+    }
+    if ((r = p.match(/^\/api\/accounts\/([^/]+)$/)) && m === "PATCH") {
+      const target = requireProfile(r[1]);
+      const self = target.id === user.id;
+      if (!self) requireTrainer(user);
+      const b = await readBody(req);
+      if (b.role !== undefined) {
+        requireTrainer(user);
+        need(ROLES.includes(b.role), 400, "Ungültige Rolle");
+        need(!(self && b.role !== "trainer"), 400, "Die eigene Trainer-Rolle kann man sich nicht selbst entziehen");
+        users.setRole(target.id, b.role);
+      }
+      if (b.password !== undefined) {
+        if (self && target.hasPassword) need(checkPassword(target.id, b.oldPassword), 403, "Bisheriges Passwort falsch");
+        const err = pwError(b.password);
+        need(!err, 400, err);
+        setPassword(target.id, b.password);
+        if (self) return ok({ ok: true }, 200, { "Set-Cookie": sessionCookie(target.id) });
+      }
+      return ok({ ok: true, user: publicUser(users.get(target.id)) });
+    }
+
+    // Profile
+    if (p === "/api/profiles" && m === "GET") {
+      const list = users.list().map((u) => ({ id: u.id, name: u.name, role: u.role, hasPassword: u.hasPassword, updatedAt: u.updatedAt }));
+      return ok({ profiles: user.role === "trainer" ? list : list.filter((x) => x.id === user.id) });
+    }
+    if ((r = p.match(/^\/api\/profiles\/([^/]+)$/))) {
+      const target = requireProfile(r[1]);
+      if (m === "PATCH") {
+        requireAccess(user, target.id);
+        const { name } = await readBody(req);
+        const clean = validName(name);
+        need(!users.nameTaken(clean, target.id), 409, `Den Namen „${clean}“ gibt es schon`);
+        users.rename(target.id, clean);
+        return ok({ id: target.id, name: clean });
+      }
+      if (m === "DELETE") {
+        requireTrainer(user);
+        need(target.id !== user.id, 400, "Das eigene Konto kann man nicht löschen");
+        store.backup(path.join(dataDir, "backups", "db"));
+        users.remove(target.id);
+        return ok({ ok: true });
+      }
+    }
+
+    // Fortschritt
+    if (p === "/api/progress-all" && m === "GET") {
+      requireTrainer(user);
+      return ok({ profiles: users.list().filter((u) => u.role === "lehrling").map((u) => ({ id: u.id, name: u.name, data: store.getState(u.id) })) });
+    }
+    if ((r = p.match(/^\/api\/progress\/([^/]+)$/))) {
+      const target = requireProfile(r[1]);
+      requireAccess(user, target.id);
+      if (m === "GET") return ok(store.getState(target.id));
+      if (m === "PATCH") return ok(patchProgress(target, await readBody(req)));
+      if (m === "DELETE") {
+        // Zurücksetzen: Haken, Notizen und bestandene Quizzes (Prüfungsergebnisse bleiben)
+        store.tx(() => {
+          for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
+          users.touch(target.id);
+        });
+        return ok(store.getState(target.id));
+      }
+      if (m === "PUT") {
+        // Kompletten Stand einspielen (Import) – nur Trainer
+        requireTrainer(user);
+        importProgress(target.id, await readBody(req));
+        return ok(store.getState(target.id));
+      }
+    }
+
+    // Quiz (nur für sich selbst; Bewertung am Server)
+    if ((r = p.match(/^\/api\/quiz\/([^/]+)$/)) && m === "POST") {
+      need(NODE_RE.test(r[1]), 400, "Ungültiger Skill");
+      return ok(gradeQuiz(user, r[1], await readBody(req)));
+    }
+
+    // Semesterprüfungen
+    if (p === "/api/exams" && m === "POST") return ok(startExam(user, await readBody(req)), 201);
+    if ((r = p.match(/^\/api\/exams\/([\w-]{1,40})\/submit$/)) && m === "POST") return ok(submitExam(user, r[1], await readBody(req)));
+
+    // Skilltree
+    if (p === "/api/tree") {
+      if (m === "GET") {
+        const t = store.readTree();
+        return ok({ custom: store.treeIsCustom(), tree: user.role === "trainer" ? t : sanitizeTree(t) });
+      }
+      requireTrainer(user);
+      if (m === "PUT") {
+        const tree = await readBody(req);
+        store.backup(path.join(dataDir, "backups", "db"));
+        store.tx(() => { store.writeTree(tree); store.markTreeCustom(); });
+        return ok({ ok: true, tree: store.readTree() });
+      }
+      if (m === "DELETE") {
+        store.backup(path.join(dataDir, "backups", "db"));
+        store.tx(() => store.resetTree());
+        return ok({ ok: true, tree: store.readTree() });
+      }
+    }
+
+    // Eingereichte Fragen
+    if (p === "/api/suggestions") {
+      if (m === "GET") {
+        const rows = user.role === "trainer"
+          ? store.all("SELECT * FROM suggestions ORDER BY created_at")
+          : store.all("SELECT * FROM suggestions WHERE author_id = ? ORDER BY created_at", user.id);
+        return ok({ suggestions: rows.map(store.suggRow) });
+      }
+      if (m === "POST") {
+        const b = await readBody(req);
+        const nodeId = str(b.nodeId, 64);
+        need(NODE_RE.test(nodeId) && store.get("SELECT 1 FROM skills WHERE id = ?", nodeId), 400, "Ungültiger Skill");
+        const qc = cleanQuestion(b);
+        need(store.get("SELECT COUNT(*) AS n FROM suggestions").n < MAX_SUGGESTIONS, 507, "Zu viele Einreichungen gespeichert");
+        const id = "s" + Date.now().toString(36) + crypto.randomBytes(3).toString("hex");
+        store.run(`INSERT INTO suggestions (id, skill_id, kind, q, options, answer, d, comment, author_id, author_name, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+          id, nodeId, qc.kind, qc.q, JSON.stringify(qc.options), qc.answer, qc.d, str(b.comment, 500), user.id, user.name, now());
+        return ok(store.suggRow(store.get("SELECT * FROM suggestions WHERE id = ?", id)), 201);
+      }
+    }
+    if ((r = p.match(/^\/api\/suggestions\/([\w-]{1,40})$/))) {
+      const cur = store.suggRow(store.get("SELECT * FROM suggestions WHERE id = ?", r[1]));
+      need(cur, 404, "Einreichung nicht gefunden");
+      if (m === "PATCH") {
+        requireTrainer(user);
+        const b = await readBody(req);
+        need(["pending", "accepted", "rejected"].includes(b.status), 400, "Ungültiger Status");
+        const next = b.q !== undefined ? { ...cur, ...cleanQuestion({ ...cur, ...b }) } : { ...cur };
+        store.tx(() => {
+          store.run(`UPDATE suggestions SET q = ?, options = ?, answer = ?, kind = ?, d = ?, status = ?, note = ?, decided_at = ?, decided_by = ? WHERE id = ?`,
+            next.q, JSON.stringify(next.options), next.answer, next.kind, next.d, b.status, str(b.note, 500),
+            b.status === "pending" ? null : now(), b.status === "pending" ? null : user.name, cur.id);
+          // Freigeben: Frage direkt in den Skilltree übernehmen (in derselben Transaktion)
+          if (b.status === "accepted" && !store.get("SELECT 1 FROM questions WHERE sid = ?", cur.id)) {
+            need(store.get("SELECT 1 FROM skills WHERE id = ?", next.nodeId), 409, "Den Skill gibt es nicht mehr");
+            const pos = store.get("SELECT COALESCE(MAX(pos), -1) + 1 AS p FROM questions WHERE skill_id = ? AND kind = ?", next.nodeId, next.kind).p;
+            store.run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d, sid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              "q_" + crypto.randomBytes(6).toString("hex"), next.nodeId, next.kind, pos, next.q, JSON.stringify(next.options), next.answer, next.kind === "exam" ? next.d : null, cur.id);
+            store.markTreeCustom();
+          }
+        });
+        return ok(store.suggRow(store.get("SELECT * FROM suggestions WHERE id = ?", cur.id)));
+      }
+      if (m === "DELETE") {
+        need(user.role === "trainer" || (cur.status === "pending" && cur.author.id === user.id), 403, "Nur eigene Fragen, die noch in Prüfung sind, können zurückgezogen werden");
+        store.run("DELETE FROM suggestions WHERE id = ?", cur.id);
+        return ok({ ok: true });
+      }
+    }
+
+    throw httpError(404, "Unbekannter Endpunkt");
+  }
+
+  // ── Fortschritt in einzelnen Änderungen ────────────────
+  // body: { checks: { set: [reqId], unset: [reqId] }, notes: { upsert: { reqId: { text, links } }, remove: [reqId] }, settings: { autoCollapse, collapsed } }
+  function patchProgress(target, b) {
+    const set = Array.isArray(b.checks && b.checks.set) ? b.checks.set : [];
+    const unset = Array.isArray(b.checks && b.checks.unset) ? b.checks.unset : [];
+    const upsert = b.notes && b.notes.upsert && typeof b.notes.upsert === "object" ? b.notes.upsert : {};
+    const remove = Array.isArray(b.notes && b.notes.remove) ? b.notes.remove : [];
+    need(set.length + unset.length + Object.keys(upsert).length + remove.length <= 2000, 413, "Zu viele Änderungen auf einmal");
+    const t = now();
+    const checked = {};
+    store.tx(() => {
+      for (const id of set) {
+        need(typeof id === "string" && REQ_RE.test(id) && store.reqExists(id), 400, `Unbekannte Anforderung: ${id}`);
+        store.run("INSERT OR IGNORE INTO checks (user_id, req_id, checked_at) VALUES (?, ?, ?)", target.id, id, t);
+        checked[id] = store.get("SELECT checked_at FROM checks WHERE user_id = ? AND req_id = ?", target.id, id).checked_at;
+      }
+      for (const id of unset) if (typeof id === "string") store.run("DELETE FROM checks WHERE user_id = ? AND req_id = ?", target.id, id);
+      for (const [id, v] of Object.entries(upsert)) {
+        need(REQ_RE.test(id), 400, "Ungültige Anforderung");
+        const text = str(v && v.text, 20000);
+        const links = (Array.isArray(v && v.links) ? v.links : []).slice(0, 50).map((l) => ({ label: str(l && l.label, 200), url: str(l && l.url, 2000) }))
+          .filter((l) => /^https?:\/\//i.test(l.url));
+        if (!text && !links.length) store.run("DELETE FROM notes WHERE user_id = ? AND req_id = ?", target.id, id);
+        else store.run(`INSERT INTO notes (user_id, req_id, text, links, updated_at) VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT (user_id, req_id) DO UPDATE SET text = excluded.text, links = excluded.links, updated_at = excluded.updated_at`,
+          target.id, id, text, JSON.stringify(links), t);
+      }
+      for (const id of remove) if (typeof id === "string") store.run("DELETE FROM notes WHERE user_id = ? AND req_id = ?", target.id, id);
+      if (b.settings && typeof b.settings === "object") {
+        const cur = users.get(target.id).settings || {};
+        const next = { ...cur };
+        if (typeof b.settings.autoCollapse === "boolean") next.autoCollapse = b.settings.autoCollapse;
+        if (b.settings.collapsed && typeof b.settings.collapsed === "object") {
+          next.collapsed = Object.fromEntries(Object.entries(b.settings.collapsed).filter(([k, v]) => /^\d{1,2}$/.test(k) && typeof v === "boolean"));
+        }
+        users.setSettings(target.id, next);
+      }
+      users.touch(target.id);
+    });
+    return { ok: true, checked, savedAt: t };
+  }
+
+  function importProgress(id, raw) {
+    need(raw && typeof raw === "object" && raw.checked && typeof raw.checked === "object", 400, "Feld „checked“ fehlt");
+    store.backup(path.join(dataDir, "backups", "db"));
+    store.tx(() => {
+      for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, id);
+      for (const [rid, at] of Object.entries(raw.checked)) if (at && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO checks (user_id, req_id, checked_at) VALUES (?, ?, ?)", id, rid, typeof at === "string" ? at : now());
+      for (const [rid, v] of Object.entries(raw.notes || {})) if (v && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO notes (user_id, req_id, text, links, updated_at) VALUES (?, ?, ?, ?, ?)", id, rid, str(v.text, 20000), JSON.stringify(Array.isArray(v.links) ? v.links : []), v.at || now());
+      for (const [sid, v] of Object.entries(raw.quiz || {})) if (v && v.passed && NODE_RE.test(sid)) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", id, sid, v.at || now(), v.score ?? null, v.total ?? null);
+      users.touch(id);
+    });
+  }
+
+  // ── Quiz bewerten ──────────────────────────────────────
+  function gradeQuiz(user, skillId, b) {
+    need(store.get("SELECT 1 FROM skills WHERE id = ?", skillId), 404, "Skill nicht gefunden");
+    const qs = store.questionsOf(skillId, "quiz");
+    need(qs.length, 400, "Dieser Skill hat kein Quiz");
+    const checked = store.checkedSet(user.id);
+    need(store.reqsOfSkill(skillId).every((id) => checked.has(id)), 409, "Das Quiz ist erst verfügbar, wenn alle Anforderungen abgehakt sind");
+    const answers = b.answers && typeof b.answers === "object" ? b.answers : {};
+    need(qs.every((q) => Number.isInteger(answers[q.id])), 400, "Bitte alle Fragen beantworten (oder Quiz neu laden – die Fragen wurden geändert)");
+    const results = Object.fromEntries(qs.map((q) => [q.id, answers[q.id] === q.answer]));
+    const correct = Object.values(results).filter(Boolean).length;
+    const passed = correct === qs.length;
+    const t = now();
+    store.tx(() => {
+      store.run("INSERT INTO quiz_attempts (user_id, skill_id, correct, total, passed, at) VALUES (?, ?, ?, ?, ?, ?)", user.id, skillId, correct, qs.length, passed ? 1 : 0, t);
+      if (passed) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", user.id, skillId, t, correct, qs.length);
+      users.touch(user.id);
+    });
+    const res = store.get("SELECT passed_at, score, total FROM quiz_results WHERE user_id = ? AND skill_id = ?", user.id, skillId);
+    return {
+      results, correct, total: qs.length, passed,
+      // Richtige Antworten erst, wenn alles stimmt – sonst ließe sich das Quiz durch Ausprobieren lösen
+      solution: passed ? Object.fromEntries(qs.map((q) => [q.id, q.answer])) : null,
+      quiz: res ? { passed: true, at: res.passed_at, score: res.score, total: res.total } : null
+    };
+  }
+
+  // ── Semesterprüfungen ──────────────────────────────────
+  function startExam(user, b) {
+    const year = Number(b.year), sem = Number(b.sem);
+    const level = ["1", "2", "3", "mix"].includes(String(b.level)) ? String(b.level) : "2";
+    const gen = !!b.gen;
+    const model = Shared.buildModel(store.readTree());
+    const semester = Shared.semesters(model).find((s) => s.year === year && s.sem === sem);
+    need(semester, 400, "Unbekanntes Semester");
+    const pool = Shared.examPool(model, semester, level, gen);
+    const count = b.count === "all" ? pool.length : Math.max(1, Math.min(Number(b.count) || 10, pool.length, 100));
+    need(pool.length, 400, "Für diese Auswahl gibt es keine Fragen");
+    const questions = Shared.pickQuestions(pool, count).map((q) => ({ q: q.q, options: q.options, answer: q.answer, d: q.d, node: q.node, kind: q.kind }));
+    const id = "x" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
+    store.tx(() => {
+      // Alte, nie abgegebene Prüfungen aufräumen
+      store.run("DELETE FROM exam_attempts WHERE user_id = ? AND status = 'running' AND started_at < ?", user.id, new Date(Date.now() - EXAM_TTL_MS).toISOString());
+      store.run("INSERT INTO exam_attempts (id, user_id, year, sem, level, gen, status, questions, started_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)",
+        id, user.id, year, sem, level, gen ? 1 : 0, JSON.stringify(questions), now());
+    });
+    return { id, year, sem, level, gen, questions: questions.map(({ answer, ...q }) => q) };
+  }
+
+  function submitExam(user, id, b) {
+    const row = store.get("SELECT * FROM exam_attempts WHERE id = ? AND user_id = ?", id, user.id);
+    need(row, 404, "Prüfung nicht gefunden");
+    need(row.status === "running", 409, "Diese Prüfung wurde bereits abgegeben");
+    need(Date.now() - Date.parse(row.started_at) < EXAM_TTL_MS, 410, "Die Prüfung ist abgelaufen – bitte neu starten");
+    const questions = JSON.parse(row.questions);
+    const raw = b.answers && typeof b.answers === "object" ? b.answers : {};
+    const answers = {};
+    questions.forEach((q, i) => { const a = raw[i]; if (Number.isInteger(a) && a >= 0 && a < q.options.length) answers[i] = a; });
+    const correct = questions.filter((q, i) => answers[i] === q.answer).length;
+    const total = questions.length;
+    const p = Shared.pct(correct, total);
+    const g = Shared.gradeOf(p).g;
+    const t = now();
+    store.tx(() => {
+      store.run("UPDATE exam_attempts SET status = 'done', answers = ?, correct = ?, total = ?, pct = ?, grade = ?, finished_at = ? WHERE id = ?",
+        JSON.stringify(answers), correct, total, p, g, t, id);
+      users.touch(user.id);
+    });
+    return {
+      rec: { id, year: row.year, sem: row.sem, level: row.level, gen: !!row.gen, correct, total, pct: p, grade: g, at: t },
+      review: questions.map((q, i) => ({ answer: q.answer, given: answers[i] ?? null }))
+    };
+  }
+
+  // ── Statische Dateien ──────────────────────────────────
+  const server = http.createServer(async (req, res) => {
+    let p;
+    try {
+      p = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+    } catch { return send(res, 400, "Bad request", "text/plain"); }
+    try {
+      if (p.startsWith("/api/")) return await api(req, res, p);
+      const file = p === "/" ? "/index.html" : p;
+      if (req.method !== "GET" || !STATIC_RE.test(file)) return send(res, 404, "Not found", "text/plain");
+      fs.readFile(path.join(ROOT, file), (err, data) => {
+        if (err) return send(res, 404, "Not found", "text/plain");
+        send(res, 200, data, TYPES[path.extname(file)] || "application/octet-stream");
+      });
+    } catch (e) {
+      if (e.status) return send(res, e.status, { error: e.message, ...(e.extra || {}) });
+      log("Fehler:", e && e.stack || e);
+      send(res, 500, { error: "Interner Fehler" });
+    }
+  });
+
+  // Tägliche Sicherung der Datenbank
+  let timer = null;
+  if (backupEveryMs) {
+    const doBackup = () => { try { store.backup(path.join(dataDir, "backups", "db")); } catch (e) { log("Sicherung fehlgeschlagen:", e.message); } };
+    doBackup();
+    timer = setInterval(doBackup, backupEveryMs);
+    timer.unref();
+  }
+
+  return {
+    server, store,
+    close: () => new Promise((resolve) => { clearInterval(timer); server.close(() => { store.close(); resolve(); }); server.closeAllConnections(); })
+  };
+}
+
+module.exports = { createApp };
