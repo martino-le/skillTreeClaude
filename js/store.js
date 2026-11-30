@@ -12,6 +12,7 @@
     // keepalive: Speichern klappt auch noch beim Schließen des Tabs (bis 64 KB)
     const r = await fetch(url, { method, headers: body ? json : undefined, body: payload, cache: "no-store", keepalive: !!payload && payload.length < 60000 });
     if (!r.ok) {
+      if (r.status === 401 && ST.user) { ST.toast("🔒", "Sitzung abgelaufen – bitte neu anmelden", "err"); setTimeout(() => location.reload(), 1500); }
       let msg = r.status;
       try { msg = (await r.json()).error || msg; } catch { /* */ }
       throw new Error(msg);
@@ -27,7 +28,7 @@
     if (title) el.title = title;
   }
 
-  const LOCAL_HINT = "Kein Server aktiv: Daten liegen im Browser-Speicher. Mit „node server.js“ starten, um als JSON-Dateien zu speichern – oder über ⋯ ▸ Exportieren sichern.";
+  const LOCAL_HINT = "Kein Server aktiv: Daten liegen im Browser-Speicher (Einzelplatz, ohne Anmeldung und ohne Trainer-Funktionen). Mit „node server.js“ starten, um als JSON-Dateien zu speichern – oder über ⋯ ▸ Exportieren sichern.";
 
   const store = {
     mode: "local",
@@ -37,7 +38,7 @@
     async init() {
       if (location.protocol.startsWith("http")) {
         try {
-          await req("GET", "api/profiles");
+          this.session = await req("GET", "api/session");
           this.mode = "server";
         } catch { this.mode = "local"; }
       }
@@ -57,14 +58,23 @@
       else setSave("Nur im Browser", "warn", LOCAL_HINT);
     },
 
+    // ── Anmeldung (nur Server) ──
+    session: null,
+    login(name, password, claim = false) { return req("POST", "api/login", { name, password, claim }); },
+    register(name, password) { return req("POST", "api/register", { name, password }); },
+    setupTrainer(name, password, pin) { return req("POST", "api/setup-trainer", { name, password, pin }); },
+    logout() { return req("POST", "api/logout", {}); },
+    createAccount(name, password, role) { return req("POST", "api/accounts", { name, password, role }); },
+    updateAccount(id, patch) { return req("PATCH", "api/accounts/" + encodeURIComponent(id), patch); },
+
     // ── Profile ──
     async listProfiles() {
       if (this.mode === "server") return (await req("GET", "api/profiles")).profiles;
       return ST.lsGet("st-profiles", []);
     },
     async createProfile(name) {
-      if (this.mode === "server") return req("POST", "api/profiles", { name });
       const list = ST.lsGet("st-profiles", []);
+      if (list.some((p) => ST.sameName(p.name, name))) throw new Error(`Den Namen „${name}“ gibt es schon`);
       const id = ST.uid("p");
       list.push({ id, name });
       ST.lsSet("st-profiles", list);
@@ -73,6 +83,7 @@
     },
     async renameProfile(id, name) {
       if (this.mode === "server") return req("PATCH", "api/profiles/" + id, { name });
+      if (ST.lsGet("st-profiles", []).some((p) => p.id !== id && ST.sameName(p.name, name))) throw new Error(`Den Namen „${name}“ gibt es schon`);
       const list = ST.lsGet("st-profiles", []).map((p) => (p.id === id ? { ...p, name } : p));
       ST.lsSet("st-profiles", list);
       const d = ST.lsGet("st-progress-" + id, {});
@@ -142,6 +153,33 @@
     async resetTree() {
       if (this.mode === "server") return req("DELETE", "api/tree");
       try { localStorage.removeItem("st-tree"); } catch { /* */ }
+    },
+
+    // ── Eingereichte Fragen ──
+    async listSuggestions() {
+      if (this.mode === "server") return (await req("GET", "api/suggestions")).suggestions;
+      return ST.lsGet("st-suggestions", []);
+    },
+    async createSuggestion(s) {
+      if (this.mode === "server") return req("POST", "api/suggestions", s);
+      const item = { ...s, id: ST.uid("s"), status: "pending", createdAt: new Date().toISOString() };
+      ST.lsSet("st-suggestions", [...ST.lsGet("st-suggestions", []), item]);
+      return item;
+    },
+    async decideSuggestion(id, patch) {
+      if (this.mode === "server") return req("PATCH", "api/suggestions/" + encodeURIComponent(id), patch);
+      const list = ST.lsGet("st-suggestions", []);
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0) throw new Error("Vorschlag nicht gefunden");
+      const next = { ...list[i], ...patch, note: patch.note || "" };
+      if (patch.status === "pending") { delete next.decidedAt; delete next.decidedBy; } else next.decidedAt = new Date().toISOString();
+      list[i] = next;
+      ST.lsSet("st-suggestions", list);
+      return next;
+    },
+    async deleteSuggestion(id) {
+      if (this.mode === "server") return req("DELETE", "api/suggestions/" + encodeURIComponent(id));
+      ST.lsSet("st-suggestions", ST.lsGet("st-suggestions", []).filter((x) => x.id !== id));
     }
   };
 

@@ -17,13 +17,13 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">
+    <a id="brandHome" class="brand" href="./" title="Zur Skill-Übersicht">
       <div class="brand-mark">★</div>
       <div class="brand-text">
         <h1>Skilltree</h1>
         <p class="sub">Applikationsentwicklung · Lj 1–4</p>
       </div>
-    </div>
+    </a>
 
     <div class="menu profile">
       <button id="profileBtn" class="btn profile-btn" title="Profil wechseln">👤 <span id="profileName">…</span> ▾</button>
@@ -56,7 +56,7 @@
       <button id="undoBtn" class="btn icon" title="Rückgängig (Strg+Z)">↶</button>
       <button id="themeBtn" class="btn icon" title="Design wechseln">🌙</button>
       <div class="menu">
-        <button id="menuBtn" class="btn icon" title="Menü">⋯</button>
+        <button id="menuBtn" class="btn icon" title="Menü">⋯<span id="menuBadge" class="count-badge menu-badge" title="Offene Fragenvorschläge" hidden></span></button>
         <div id="menu" class="menu-list" hidden></div>
       </div>
       <span id="saveState" class="save-state">…</span>
@@ -120,6 +120,9 @@
   <script src="lehrstoff.js"></script>
   <script src="js/core.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/suggest.js"></script>
   <script src="js/game.js"></script>
   <script src="js/tree.js"></script>
   <script src="js/panel.js"></script>

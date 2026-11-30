@@ -46,7 +46,10 @@
     ST.rebuild();
     ST.treeView.fit();
     ST.store.showSaved();
-    ST.toast("👤", `Profil: ${ST.state.profile.name}`);
+    ST.toast("👤", ST.user && id !== ST.user.id ? `Du siehst jetzt den Fortschritt von ${ST.state.profile.name}` : `Profil: ${ST.state.profile.name}`);
+    await ST.suggest.load();
+    ST.suggest.notifyDecisions();
+    ST.render();
   };
 
   async function refreshProfiles() {
@@ -54,51 +57,84 @@
     renderProfileMenu();
   }
 
+  const isTrainer = () => !!(ST.user && ST.user.role === "trainer");
+  ST.isTrainer = isTrainer;
+
   function renderProfileMenu() {
-    $("#profileName").textContent = ST.state ? ST.state.profile.name || "Profil" : "…";
-    $("#profileMenu").innerHTML = `
-      <div class="menu-label">Lehrlinge</div>
-      ${profiles.map((p) => `<button data-profile="${p.id}" class="${p.id === ST.store.profileId ? "current" : ""}">${p.id === ST.store.profileId ? "✓ " : ""}${esc(p.name)}</button>`).join("")}
-      <hr>
-      <button data-pact="new">＋ Neues Profil …</button>
-      <button data-pact="rename">✎ Umbenennen …</button>
-      <button data-pact="delete" class="danger" ${profiles.length < 2 ? "disabled" : ""}>🗑 Profil löschen …</button>
-      <hr>
-      <button data-pact="dashboard">👥 Trainer-Übersicht</button>`;
+    const viewing = ST.state ? ST.state.profile.name || "Profil" : "…";
+    const foreign = ST.user && ST.store.profileId && ST.store.profileId !== ST.user.id;
+    $("#profileName").textContent = foreign ? `${viewing} (Ansicht)` : viewing;
+    $("#profileBtn").classList.toggle("viewing-other", !!foreign);
+    const cur = profiles.find((p) => p.id === ST.store.profileId);
+    let html = "";
+    if (ST.store.mode !== "server") {
+      html = `<div class="menu-label">Einzelplatz (ohne Server)</div>
+        <button data-pact="rename">✎ Umbenennen …</button>
+        <p class="menu-hint muted small">Anmeldung, Trainer-Funktionen und mehrere Konten gibt es nur mit dem Server (<code>node server.js</code>).</p>`;
+    } else {
+      html = `<div class="menu-label">Angemeldet als</div>
+        <div class="menu-user">${isTrainer() ? "🎓" : "🧑‍💻"} <b>${esc(ST.user.name)}</b> <span class="chip">${isTrainer() ? "Trainer*in" : "Lehrling"}</span></div>`;
+      if (isTrainer()) {
+        const lehrlinge = profiles.filter((p) => p.role !== "trainer");
+        html += `<hr><div class="menu-label">Fortschritt ansehen</div>
+          ${lehrlinge.length ? lehrlinge.map((p) => `<button data-profile="${p.id}" class="${p.id === ST.store.profileId ? "current" : ""}">${p.id === ST.store.profileId ? "✓ " : ""}${esc(p.name)}${p.hasPassword ? "" : ` <span class="muted small" title="Hat sich noch nie angemeldet">· ohne Passwort</span>`}</button>`).join("") : `<p class="menu-hint muted small">Noch keine Lehrlinge.</p>`}
+          <button data-profile="${ST.user.id}" class="${ST.user.id === ST.store.profileId ? "current" : ""}">${ST.user.id === ST.store.profileId ? "✓ " : ""}Eigenes Profil</button>
+          <hr>
+          <button data-pact="dashboard">👥 Trainer-Übersicht</button>
+          <button data-pact="newAccount">＋ Konto anlegen …</button>
+          ${foreign && cur ? `<button data-pact="rename">✎ „${esc(cur.name)}“ umbenennen …</button>
+            <button data-pact="resetPw">🔑 Passwort für „${esc(cur.name)}“ festlegen …</button>
+            <button data-pact="delete" class="danger">🗑 Konto „${esc(cur.name)}“ löschen …</button>` : ""}`;
+      }
+      html += `<hr>
+        ${foreign ? "" : `<button data-pact="rename">✎ Namen ändern …</button>`}
+        <button data-pact="password">🔑 Eigenes Passwort ändern …</button>
+        <button data-pact="logout">⎋ Abmelden</button>`;
+    }
+    $("#profileMenu").innerHTML = html;
     $$("#profileMenu [data-profile]").forEach((b) => b.addEventListener("click", () => { closeMenus(); if (b.dataset.profile !== ST.store.profileId) ST.switchProfile(b.dataset.profile); }));
     $$("#profileMenu [data-pact]").forEach((b) => b.addEventListener("click", () => { closeMenus(); profileAction(b.dataset.pact); }));
   }
 
   async function profileAction(a) {
     try {
-      if (a === "new") {
-        const name = (prompt("Name des neuen Lehrlings:") || "").trim();
-        if (!name) return;
-        const p = await ST.store.createProfile(name);
-        await refreshProfiles();
-        await ST.switchProfile(p.id);
-      } else if (a === "rename") {
-        const name = (prompt("Neuer Name:", ST.state.profile.name) || "").trim();
-        if (!name) return;
+      if (a === "rename") {
+        const name = (prompt("Neuer Name:", ST.state.profile.name) || "").trim().replace(/\s+/g, " ");
+        if (!name || name === ST.state.profile.name) return;
+        if (profiles.some((p) => p.id !== ST.store.profileId && ST.sameName(p.name, name))) throw new Error(`Den Namen „${name}“ gibt es schon`);
         await ST.store.flush();
         await ST.store.renameProfile(ST.store.profileId, name);
         ST.state.profile.name = name;
+        if (ST.user && ST.user.id === ST.store.profileId) ST.user.name = name;
         await refreshProfiles();
         ST.store.save();
+        ST.render();
       } else if (a === "delete") {
-        if (!confirm(`Profil „${ST.state.profile.name}“ wirklich löschen?${ST.store.mode === "server" ? " (Eine Sicherung bleibt in data/backups.)" : " Das kann nicht rückgängig gemacht werden."}`)) return;
+        const name = ST.state.profile.name;
+        if (!confirm(`Konto „${name}“ wirklich löschen? Die Person kann sich danach nicht mehr anmelden. (Eine Sicherung des Fortschritts bleibt in data/backups.)`)) return;
         clearTimeout(ST.store.timer);
         await ST.store.deleteProfile(ST.store.profileId);
         ST.store.profileId = null;
         await refreshProfiles();
-        await ST.switchProfile(profiles[0].id);
+        await ST.switchProfile(ST.user.id);
+        ST.toast("🗑", `Konto „${name}“ gelöscht`);
       } else if (a === "dashboard") {
         ST.dashboard.open();
+      } else if (a === "newAccount") {
+        ST.auth.createAccount(async () => { await refreshProfiles(); });
+      } else if (a === "resetPw") {
+        const p = profiles.find((x) => x.id === ST.store.profileId);
+        if (p) ST.auth.resetPassword(p);
+      } else if (a === "password") {
+        ST.auth.changeOwnPassword();
+      } else if (a === "logout") {
+        ST.auth.logout();
       }
     } catch (e) {
       ST.toast("⚠️", e.message, "err");
     }
   }
+  ST.refreshProfiles = refreshProfiles;
 
   // ── Kopfzeile ─────────────────────────────────────────
   function renderHeader() {
@@ -130,12 +166,15 @@
     $("#filterCount").textContent = fc;
     $("#filterCount").hidden = !fc;
     $("#filterBtn").classList.toggle("active", fc > 0);
-    $("#profileName").textContent = ST.state.profile.name || "Profil";
     $("#viewBtn").textContent = ST.ui.view === "tree" ? "☰" : "🌳";
     $("#viewBtn").title = ST.ui.view === "tree" ? "Listenansicht" : "Baumansicht";
     $("#pathBanner").hidden = !ST.ui.pathTo;
     if (ST.ui.pathTo) $("#pathBannerText").textContent = `Pfad zu „${ST.tree.byId[ST.ui.pathTo].title}“ hervorgehoben`;
     $("#undoBtn").disabled = false;
+    renderProfileMenu();
+    const open = ST.suggest.isTrainer ? ST.suggest.pendingCount() : 0;
+    $("#menuBadge").textContent = open;
+    $("#menuBadge").hidden = !open;
     if (!$("#filterPop").hidden) renderFilters();
     if (!$("#menu").hidden) renderMenu();
   }
@@ -187,12 +226,17 @@
       <button data-act="exam">📝 Semesterprüfungen <kbd>E</kbd></button>
       <button data-act="report">📄 Ausbildungsnachweis (Drucken/PDF)</button>
       <button data-act="reportHtml">⬇ Ausbildungsnachweis als HTML</button>
-      <button data-act="dashboard">👥 Trainer-Übersicht</button>
+      ${isTrainer() ? `<button data-act="dashboard">👥 Trainer-Übersicht</button>` : ""}
+      ${ST.suggest.enabled ? `<hr>
+      <div class="menu-label">Fragen</div>
+      ${isTrainer()
+        ? `<button data-act="review">📥 Eingereichte Fragen prüfen ${ST.suggest.pendingCount() ? `<span class="count-badge">${ST.suggest.pendingCount()}</span>` : ""}</button>`
+        : `<button data-act="suggest">✍️ Eigene Frage einreichen …</button>`}` : ""}
       <hr>
       <div class="menu-label">Einstellungen (pro Profil)</div>
-      ${cb("strict", "Sperren: erst Voraussetzungen erfüllen", "Anforderungen sind erst abhakbar, wenn alle Voraussetzungen gemeistert sind")}
       ${cb("quizRequired", "Quiz zum Meistern erforderlich", "Skills mit Quiz gelten erst nach bestandenem Quiz als gemeistert")}
       ${cb("autoCollapse", "Fertige Lehrjahre einklappen", "Vollständig abgeschlossene Lehrjahre automatisch einklappen")}
+      <label class="menu-check" title="Sound beim Abhaken und Meistern (gilt für dieses Gerät)"><input type="checkbox" data-sound ${ST.fx.soundOn ? "checked" : ""}> Sound-Effekte</label>
       <hr>
       <div class="menu-label">Daten</div>
       <button data-act="undo">↶ Rückgängig <kbd>Strg+Z</kbd></button>
@@ -202,9 +246,11 @@
       <button data-act="backups">🗂 Backups …</button>
       <button data-act="reset" class="danger">Fortschritt zurücksetzen</button>
       <hr>
-      <button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>
+      ${isTrainer() ? `<button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>` : ""}
       <button data-act="shortcuts">⌨ Tastenkürzel</button>`;
     $$("#menu [data-act]").forEach((b) => b.addEventListener("click", () => { closeMenus(); menuAction(b.dataset.act); }));
+    const snd = $("#menu [data-sound]");
+    if (snd) snd.addEventListener("change", () => ST.fx.setSound(snd.checked));
     $$("#menu [data-setting]").forEach((c) => c.addEventListener("change", () => {
       ST.state.settings[c.dataset.setting] = c.checked;
       if (c.dataset.setting === "autoCollapse") ST.state.settings.collapsed = {};
@@ -221,7 +267,9 @@
       case "exam": return ST.exam.open();
       case "report": return ST.report.open();
       case "reportHtml": return ST.report.download();
-      case "dashboard": return ST.dashboard.open();
+      case "dashboard": return isTrainer() && ST.dashboard.open();
+      case "suggest": return ST.suggest.openForm();
+      case "review": return ST.suggest.openReview();
       case "undo": return ST.undo();
       case "redo": return ST.redo();
       case "export": return exportProgress();
@@ -232,7 +280,7 @@
         return ST.mutate("Fortschritt zurückgesetzt", () => {
           ST.state.checked = {}; ST.state.notes = {}; ST.state.quiz = {}; ST.state.achievements = {};
         });
-      case "editor": return ST.editor.toggle();
+      case "editor": return isTrainer() && ST.editor.toggle();
       case "shortcuts": return shortcuts();
     }
   }
@@ -351,6 +399,18 @@
   });
   applyTheme(document.documentElement.dataset.theme || "dark");
 
+  // Logo → zurück zur Skill-Übersicht (Baum, alles eingepasst, Seitenleisten zu)
+  ST.goHome = () => {
+    closeMenus();
+    if (!$("#overview").hidden) ST.game.closeOverview();
+    if (ST.ui.pathTo) ST.setPath(null);
+    if (ST.ui.selected) ST.panel.close();
+    if (ST.ui.view !== "tree" && window.innerWidth >= 760) setView("tree");
+    ST.treeView.fit();
+    window.scrollTo(0, 0);
+  };
+  $("#brandHome").addEventListener("click", (e) => { e.preventDefault(); ST.goHome(); });
+
   $("#zoomIn").addEventListener("click", () => ST.treeView.zoomIn());
   $("#zoomOut").addEventListener("click", () => ST.treeView.zoomOut());
   $("#zoomFit").addEventListener("click", () => ST.treeView.fit());
@@ -372,6 +432,7 @@
 
   // ── Tastatur ──────────────────────────────────────────
   document.addEventListener("keydown", (e) => {
+    if (document.body.classList.contains("auth-mode")) return;
     const t = e.target;
     const typing = (t.tagName === "INPUT" && !["checkbox", "radio", "button"].includes(t.type)) || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
@@ -429,6 +490,13 @@
   (async () => {
     await ST.store.init();
 
+    // Mit Server: erst anmelden
+    if (ST.store.mode === "server") {
+      const sess = ST.store.session || {};
+      if (!sess.user) { ST.auth.show(sess.setup || {}); return; }
+      ST.user = sess.user;
+    }
+
     let data = null;
     try { data = await ST.store.loadTree(); } catch { /* */ }
     try {
@@ -440,14 +508,18 @@
     }
 
     profiles = await ST.store.listProfiles();
-    if (!profiles.length) {
+    if (!profiles.length && ST.store.mode !== "server") {
       await ST.store.createProfile("Mein Profil");
       profiles = await ST.store.listProfiles();
     }
+    // Lehrling: immer das eigene Profil. Trainer: zuletzt angesehenes Profil, sonst das eigene.
     const wanted = ST.lsGet("st-profile");
-    const id = profiles.some((p) => p.id === wanted) ? wanted : profiles[0].id;
+    const id = ST.user
+      ? (isTrainer() && profiles.some((p) => p.id === wanted) ? wanted : ST.user.id)
+      : (profiles.some((p) => p.id === wanted) ? wanted : profiles[0].id);
     ST.store.profileId = id;
     await loadState(id);
+    await ST.suggest.load();
     renderProfileMenu();
     ST.store.showSaved();
 
@@ -464,5 +536,6 @@
     new MutationObserver(syncTop).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["hidden"] });
     syncTop();
     document.body.classList.add("ready");
+    ST.suggest.notifyDecisions();
   })();
 })();

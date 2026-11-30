@@ -7,7 +7,7 @@
   const ST = window.ST;
   const { $, esc, pct } = ST;
 
-  const LEFT = 128, TOP = 96, SLOT_W = 136, ROW_H = 124, BAND_PAD = 34, PER_ROW = 2;
+  const LEFT = 128, TOP = 100, SLOT_W = 148, ROW_H = 136, BAND_PAD = 34, PER_ROW = 2;
   const ORB = 64, ORB_CAP = 84, COLLAPSED_H = 56;
 
   const vp = $("#viewport"), sizer = $("#sizer"), canvas = $("#canvas");
@@ -181,7 +181,6 @@
       el.style.setProperty("--p", pct(c, n.reqs.length));
       el.classList.toggle("done", st === "done");
       el.classList.toggle("quizpending", st === "quiz");
-      el.classList.toggle("locked", st === "locked");
       el.classList.toggle("selected", ui.selected === n.id);
       el.classList.toggle("match", !!q && ST.searchMatch(n, q));
       el.classList.toggle("dim", !ST.nodeShown(n));
@@ -189,7 +188,7 @@
       el.classList.toggle("pathtarget", ui.pathTo === n.id);
       el.querySelector(".count").textContent = `${c}/${n.reqs.length}${st === "quiz" ? " · Quiz" : ""}`;
       let badge = el.querySelector(".lock");
-      const want = st === "locked" ? "🔒" : st === "quiz" ? "❓" : (ST.hasQuiz(n) && ST.state.quiz[n.id] ? "🧠" : "");
+      const want = st === "quiz" ? "❓" : (ST.hasQuiz(n) && ST.state.quiz[n.id] ? "🧠" : "");
       if (want && !badge) { badge = document.createElement("span"); badge.className = "lock"; el.querySelector(".orb").appendChild(badge); }
       if (badge) { if (want) badge.textContent = want; else badge.remove(); }
       el.title = `${n.title} – ${ST.STATUS_TEXT[st]} (${c}/${n.reqs.length})`;
@@ -226,8 +225,17 @@
     sizer.style.width = W * zoom + panelW() + "px";
     sizer.style.height = H * zoom + "px";
   }
+  // Weitestes Herauszoomen: Der Baum füllt gerade die Breite des sichtbaren Bereichs
+  // (bzw. die Höhe, falls er schmaler als hoch ist) – nicht weiter, damit die Skills lesbar bleiben.
+  const MAX_ZOOM = 1.6;
+  function minZoom() {
+    if (!W || !H) return 0.5;
+    const r = vp.getBoundingClientRect();
+    const fitW = (r.width - panelW()) / W, fitH = r.height / H;
+    return Math.min(1, Math.max(0.45, Math.max(fitW, fitH)));
+  }
   function setZoom(z, cx, cy) {
-    z = Math.min(1.6, Math.max(0.3, z));
+    z = Math.min(MAX_ZOOM, Math.max(minZoom(), z));
     const rect = vp.getBoundingClientRect();
     cx = cx ?? rect.width / 2;
     cy = cy ?? rect.height / 2;
@@ -241,7 +249,7 @@
   }
   function fit() {
     const r = vp.getBoundingClientRect();
-    setZoom(Math.min(Math.max((r.width - panelW()) / W, 0.5), 1));
+    setZoom(Math.min((r.width - panelW()) / W, 1));
     vp.scrollLeft = 0;
     vp.scrollTop = 0;
   }

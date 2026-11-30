@@ -36,6 +36,9 @@ window.ST = (() => {
     let t;
     return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
   };
+  // Namen vergleichen ohne Groß-/Kleinschreibung und doppelte Leerzeichen
+  ST.normName = (n) => String(n || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("de");
+  ST.sameName = (a, b) => ST.normName(a) === ST.normName(b);
   ST.clone = (o) => JSON.parse(JSON.stringify(o));
   ST.download = (filename, text, type = "application/json") => {
     const a = document.createElement("a");
@@ -155,7 +158,7 @@ window.ST = (() => {
     quiz: {},
     achievements: {},
     exams: [],
-    settings: { strict: true, quizRequired: true, autoCollapse: false, collapsed: {} },
+    settings: { quizRequired: true, autoCollapse: false, collapsed: {} },
     orphaned: { checked: {}, notes: {}, quiz: {} }
   });
 
@@ -180,7 +183,7 @@ window.ST = (() => {
     // Fortschritt aus Version 1 (vor Einführung der Quizzes): Quiz optional lassen,
     // damit bereits gemeisterte Skills nicht nachträglich wieder gesperrt werden.
     if (!raw.version || raw.version < 2) s.settings.quizRequired = false;
-    for (const key of ["strict", "quizRequired", "autoCollapse"]) if (typeof st[key] === "boolean") s.settings[key] = st[key];
+    for (const key of ["quizRequired", "autoCollapse"]) if (typeof st[key] === "boolean") s.settings[key] = st[key];
     s.settings.collapsed = { ...obj(st.collapsed) };
     const o = obj(raw.orphaned);
     s.orphaned = { checked: { ...obj(o.checked) }, notes: { ...obj(o.notes) }, quiz: { ...obj(o.quiz) } };
@@ -247,11 +250,11 @@ window.ST = (() => {
     if (ST.isDone(n, s)) return "done";
     const c = ST.doneCount(n, s);
     if (c === n.reqs.length) return "quiz";
-    if (!ST.prereqsDone(n, s)) return "locked";
     return c > 0 ? "progress" : "available";
   };
-  ST.STATUS_TEXT = { done: "Gemeistert", quiz: "Quiz offen", progress: "In Arbeit", available: "Verfügbar", locked: "Gesperrt" };
-  ST.canEdit = (n, s = S()) => !s.settings.strict || ST.prereqsDone(n, s);
+  ST.STATUS_TEXT = { done: "Gemeistert", quiz: "Quiz offen", progress: "In Arbeit", available: "Offen" };
+  // Alle Skills sind von Anfang an freigeschaltet – Voraussetzungen sind nur eine Empfehlung.
+  ST.canEdit = () => true;
   // Zeitpunkt, an dem ein Skill gemeistert wurde (späteste Anforderung bzw. Quiz)
   ST.completedAt = (n, s = S()) => {
     if (!ST.isDone(n, s)) return null;
@@ -387,7 +390,6 @@ window.ST = (() => {
   // Abgeleitete Größen, um nach einer Änderung Toasts zu erzeugen
   ST.derive = () => ({
     done: new Set(ST.tree.nodes.filter((n) => ST.isDone(n)).map((n) => n.id)),
-    unlocked: new Set(ST.tree.nodes.filter((n) => ST.prereqsDone(n)).map((n) => n.id)),
     rank: ST.game ? ST.game.rank().id : null,
     level: ST.game ? ST.game.level().level : 0,
     years: new Set(ST.tree.years.filter((y) => ST.yearDone(y)))
@@ -400,7 +402,6 @@ window.ST = (() => {
           ST.toast("🏆", `Skill gemeistert: ${n.title}  +${ST.game.SKILL_XP} XP`, "gold");
           ST.emit("mastered", n.id);
         }
-        if (ST.prereqsDone(n) && !before.unlocked.has(n.id) && !ST.isDone(n)) ST.toast("🔓", `Freigeschaltet: ${n.title}`);
       }
       const lv = ST.game.level().level;
       if (lv > before.level) ST.toast("⬆️", `Level ${lv} erreicht!`, "gold");
@@ -418,6 +419,8 @@ window.ST = (() => {
   };
 
   ST.setChecked = (ids, on) => {
+    const changed = ids.filter((id) => !!ST.state.checked[id] !== on);
+    if (!changed.length) return;
     ST.mutate(on ? (ids.length > 1 ? `${ids.length} Anforderungen abgehakt` : "Anforderung abgehakt") : (ids.length > 1 ? `${ids.length} Anforderungen zurückgesetzt` : "Haken entfernt"), () => {
       const now = new Date().toISOString();
       for (const id of ids) {
@@ -425,6 +428,7 @@ window.ST = (() => {
         else delete ST.state.checked[id];
       }
     });
+    ST.emit("checked", changed, on);
   };
 
   return ST;

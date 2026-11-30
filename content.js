@@ -144,112 +144,112 @@ window.SKILL_EXTRAS = {
 
   quizzes: {
     a_lang: [
-      { q: "Welche Sprache wird typischerweise für maschinennahe Programmierung eingesetzt?", options: ["C++", "PHP", "SQL"], answer: 0 },
-      { q: "Was beschreibt ein Programmierparadigma?", options: ["Einen grundlegenden Programmierstil (z. B. objektorientiert, funktional)", "Eine bestimmte Entwicklungsumgebung", "Ein Dateiformat für Quellcode"], answer: 0 }
+      { q: "Welche Sprache eignet sich am ehesten für hardwarenahe Programmierung, etwa für Treiber?", options: ["C++", "PHP", "Python", "JavaScript"], answer: 0 },
+      { q: "Was beschreibt ein Programmierparadigma?", options: ["Einen grundlegenden Programmierstil, z. B. objektorientiert oder funktional", "Eine Sammlung fertiger Bibliotheken für eine bestimmte Programmiersprache", "Die Regeln, nach denen ein Compiler Quellcode in Maschinencode übersetzt", "Eine Vorgehensweise zur Planung von Softwareprojekten wie Scrum"], answer: 0 }
     ],
     a_types: [
-      { q: "Welcher Datentyp eignet sich für Kommazahlen?", options: ["float / double", "bool", "int"], answer: 0 },
-      { q: "Welche Werte kann ein bool annehmen?", options: ["true und false", "0 bis 255", "Beliebigen Text"], answer: 0 }
+      { q: "Welcher Datentyp ist für Geldbeträge in C# am besten geeignet?", options: ["decimal", "double", "float", "long"], answer: 0 },
+      { q: "Welche Aussage zu bool trifft zu?", options: ["Er kennt genau die Werte true und false", "Er speichert Ganzzahlen von 0 bis 255", "Er kann zusätzlich den Wert null annehmen", "Er belegt immer genau ein Bit im Speicher"], answer: 0 }
     ],
     a_csharp: [
-      { q: "Womit wird in C# eine Klasse instanziiert?", options: ["new", "create", "make"], answer: 0 },
-      { q: "Welche Schleife läuft mindestens einmal durch?", options: ["do-while", "while", "for"], answer: 0 },
-      { q: "Was ist List<int> in C#?", options: ["Eine generische Liste von Ganzzahlen", "Ein Array fester Länge", "Eine Datenbanktabelle"], answer: 0 }
+      { q: "Womit wird in C# ein Objekt einer Klasse erzeugt?", options: ["new", "create", "init", "this"], answer: 0 },
+      { q: "Welche Schleife führt ihren Rumpf mindestens einmal aus?", options: ["do-while", "while", "for", "foreach"], answer: 0 },
+      { q: "Was ist List<int> in C#?", options: ["Eine generische, dynamisch wachsende Liste von Ganzzahlen", "Ein Array mit fester Länge, das nur Ganzzahlen speichert", "Eine verkettete Liste, die nur vorwärts durchlaufen wird", "Ein Wörterbuch, das Ganzzahlen als Schlüssel verwendet"], answer: 0 }
     ],
     a_clean: [
-      { q: "Welcher Name ist nach C#-Konvention für eine öffentliche Methode richtig?", options: ["CalculateTotal", "calculate_total", "CALCULATETOTAL"], answer: 0 },
-      { q: "Was sollte ein guter Kommentar erklären?", options: ["Das Warum hinter dem Code", "Jede einzelne Zeile wörtlich", "Den Namen des Autors"], answer: 0 }
+      { q: "Welcher Name entspricht der C#-Konvention für eine öffentliche Methode?", options: ["CalculateTotal", "calculateTotal", "calculate_total", "_CalculateTotal"], answer: 0 },
+      { q: "Was sollte ein guter Kommentar vor allem erklären?", options: ["Warum der Code so gelöst ist", "Was jede einzelne Zeile tut", "Wer den Code zuletzt geändert hat", "Welche Variablen verwendet werden"], answer: 0 }
     ],
     b_sql: [
-      { q: "Mit welchem Befehl liest man Daten aus einer Tabelle?", options: ["SELECT", "INSERT", "UPDATE"], answer: 0 },
-      { q: "Welche Klausel filtert Zeilen?", options: ["WHERE", "ORDER BY", "GROUP BY"], answer: 0 },
-      { q: "Was verbindet Datensätze zweier Tabellen?", options: ["JOIN", "UNION ALL von Spalten", "DROP"], answer: 0 }
+      { q: "Mit welchem Befehl liest man Daten aus einer Tabelle?", options: ["SELECT", "INSERT", "UPDATE", "FETCH"], answer: 0 },
+      { q: "Welche Klausel filtert Gruppen nach einer Aggregation, z. B. COUNT(*) > 5?", options: ["HAVING", "WHERE", "GROUP BY", "ORDER BY"], answer: 0 },
+      { q: "Welcher JOIN liefert alle Zeilen der linken Tabelle, auch ohne passenden Partner rechts?", options: ["LEFT JOIN", "INNER JOIN", "RIGHT JOIN", "CROSS JOIN"], answer: 0 }
     ],
     b_model1: [
-      { q: "Was stellt ein ER-Diagramm dar?", options: ["Entitäten und ihre Beziehungen", "Den Ablauf eines Programms", "Die Netzwerk-Topologie"], answer: 0 },
-      { q: "Wozu dient ein Fremdschlüssel?", options: ["Er verweist auf den Primärschlüssel einer anderen Tabelle", "Er verschlüsselt Daten", "Er sortiert die Tabelle"], answer: 0 }
+      { q: "Was stellt ein ER-Diagramm dar?", options: ["Entitäten, ihre Attribute und Beziehungen", "Den zeitlichen Ablauf eines Programms", "Die Klassen und Methoden einer Anwendung", "Die physische Speicherung auf der Festplatte"], answer: 0 },
+      { q: "Wozu dient ein Fremdschlüssel?", options: ["Er verweist auf den Primärschlüssel einer anderen Tabelle", "Er identifiziert jede Zeile der eigenen Tabelle eindeutig", "Er beschleunigt Suchabfragen wie ein zusätzlicher Index", "Er verhindert doppelte Werte in einer beliebigen Spalte"], answer: 0 }
     ],
     b_access: [
-      { q: "Warum verwendet man parametrisierte Abfragen?", options: ["Um SQL-Injection zu verhindern", "Damit Abfragen schneller getippt werden", "Damit keine Verbindung nötig ist"], answer: 0 },
-      { q: "Was gehört typischerweise in einen Connection String?", options: ["Server, Datenbank und Anmeldeinformationen", "Der SQL-Befehl selbst", "Die Tabellendefinition"], answer: 0 }
+      { q: "Warum verwendet man parametrisierte Abfragen?", options: ["Damit Eingaben nicht als SQL-Code ausgeführt werden", "Damit die Datenbank Abfragen schneller kompiliert", "Damit man ohne offene Verbindung abfragen kann", "Damit Ergebnisse automatisch zwischengespeichert werden"], answer: 0 },
+      { q: "Was gehört typischerweise in einen Connection String?", options: ["Server, Datenbankname und Anmeldeinformationen", "Der auszuführende SQL-Befehl samt Parametern", "Die Tabellendefinitionen und Spaltentypen", "Der Pfad zur Anwendung und ihre Version"], answer: 0 }
     ],
     c_formats: [
-      { q: "Welches Format verwendet geschweifte Klammern für Objekte?", options: ["JSON", "XML", "CSV"], answer: 0 },
-      { q: "Was zeichnet XML aus?", options: ["Daten werden in Tags mit Start- und End-Element strukturiert", "Es ist ein Binärformat", "Es kennt keine Verschachtelung"], answer: 0 }
+      { q: "In welchem Format sind Kommentare offiziell nicht erlaubt?", options: ["JSON", "XML", "YAML", "HTML"], answer: 0 },
+      { q: "Was trifft auf XML zu?", options: ["Jedes geöffnete Element muss wieder geschlossen werden", "Es ist ein kompaktes Binärformat für schnelle Übertragung", "Es kann keine verschachtelten Strukturen abbilden", "Es unterstützt keine Attribute, nur Elemente"], answer: 0 }
     ],
     c_api: [
-      { q: "Was ist eine API?", options: ["Eine definierte Schnittstelle, über die Programme miteinander kommunizieren", "Eine Programmiersprache", "Ein Datenbanktyp"], answer: 0 }
+      { q: "Was ist eine API?", options: ["Eine definierte Schnittstelle, über die Programme miteinander kommunizieren", "Eine Bibliothek, die nur innerhalb desselben Programms genutzt werden kann", "Ein Protokoll, das ausschließlich für Webseiten im Browser gedacht ist", "Eine grafische Oberfläche, über die Benutzer*innen Daten eingeben"], answer: 0 }
     ],
     c_exchange: [
-      { q: "Welche HTTP-Methode wird zum Abrufen von Daten genutzt?", options: ["GET", "POST", "DELETE"], answer: 0 },
-      { q: "Welches Protokoll verwendet XML-Nachrichten in einem Envelope?", options: ["SOAP", "REST", "FTP"], answer: 0 },
-      { q: "Welcher HTTP-Statuscode bedeutet „nicht gefunden“?", options: ["404", "200", "500"], answer: 0 }
+      { q: "Welche HTTP-Methode ruft Daten ab, ohne etwas zu verändern?", options: ["GET", "POST", "PUT", "PATCH"], answer: 0 },
+      { q: "Welches Protokoll verpackt XML-Nachrichten in einen Envelope?", options: ["SOAP", "REST", "GraphQL", "gRPC"], answer: 0 },
+      { q: "Welcher HTTP-Statuscode bedeutet „nicht gefunden“?", options: ["404", "400", "403", "410"], answer: 0 }
     ],
     f_models: [
-      { q: "Wie heißt ein zeitlich begrenzter Arbeitszyklus in Scrum?", options: ["Sprint", "Meilenstein", "Release-Train"], answer: 0 },
-      { q: "Was kennzeichnet das Wasserfallmodell?", options: ["Phasen werden nacheinander durchlaufen", "Es gibt tägliche Stand-ups", "Anforderungen ändern sich ständig"], answer: 0 }
+      { q: "Wie heißt ein zeitlich begrenzter Arbeitszyklus in Scrum?", options: ["Sprint", "Iteration Review", "Meilenstein", "Release"], answer: 0 },
+      { q: "Was kennzeichnet das Wasserfallmodell?", options: ["Die Phasen werden nacheinander durchlaufen", "Anforderungen werden in jedem Sprint neu priorisiert", "Das Team trifft sich täglich zum Stand-up", "Es wird in sehr kurzen Iterationen geliefert"], answer: 0 }
     ],
     f_git: [
-      { q: "Mit welchem Befehl überträgt man lokale Commits ins Remote-Repository?", options: ["git push", "git pull", "git clone"], answer: 0 },
-      { q: "Wozu dienen Branches?", options: ["Um parallel an Änderungen zu arbeiten, ohne den Hauptstand zu stören", "Um Dateien zu löschen", "Um das Repository zu verschlüsseln"], answer: 0 },
-      { q: "Was ist Git?", options: ["Ein verteiltes Versionskontrollsystem", "Ein zentrales Versionskontrollsystem wie Subversion", "Ein Build-Tool"], answer: 0 }
+      { q: "Mit welchem Befehl überträgt man lokale Commits ins Remote-Repository?", options: ["git push", "git pull", "git commit", "git fetch"], answer: 0 },
+      { q: "Was macht git fetch?", options: ["Es lädt neue Commits, ohne sie in den aktuellen Branch einzuarbeiten", "Es lädt neue Commits und führt sie sofort mit dem aktuellen Branch zusammen", "Es überträgt lokale Commits auf den Server", "Es setzt den Branch auf den Stand des Servers zurück"], answer: 0 },
+      { q: "Was ist Git?", options: ["Ein verteiltes Versionskontrollsystem", "Ein zentrales Versionskontrollsystem", "Ein Online-Dienst zum Hosten von Code", "Ein Werkzeug zum Bauen von Projekten"], answer: 0 }
     ],
     a_multi: [
-      { q: "Wo wird Java-Code ausgeführt?", options: ["In der Java Virtual Machine (JVM)", "Direkt im Browser ohne Laufzeit", "Nur auf Windows"], answer: 0 },
-      { q: "Was hilft beim schnellen Erlernen einer neuen Sprache am meisten?", options: ["Bekannte Konzepte (Typen, Schleifen, OOP) auf die neue Syntax übertragen", "Alles neu auswendig lernen", "Nur Videos ansehen"], answer: 0 }
+      { q: "Wo wird Java-Bytecode ausgeführt?", options: ["In der Java Virtual Machine (JVM)", "Direkt auf dem Prozessor als Maschinencode", "In der .NET Common Language Runtime", "Im JavaScript-Interpreter des Browsers"], answer: 0 },
+      { q: "Was hilft beim Erlernen einer neuen Sprache am meisten?", options: ["Bekannte Konzepte auf die neue Syntax übertragen", "Die komplette Standardbibliothek auswendig lernen", "Erst alle Sprachmerkmale theoretisch durcharbeiten", "Vorhandenen Code ungeprüft aus Foren übernehmen"], answer: 0 }
     ],
     a_web: [
-      { q: "Wofür steht MVC?", options: ["Model – View – Controller", "Main – Visual – Code", "Module – Version – Control"], answer: 0 },
-      { q: "Welche Komponente verarbeitet in MVC die Anfrage und wählt die View?", options: ["Controller", "Model", "View"], answer: 0 }
+      { q: "Wofür steht MVC?", options: ["Model – View – Controller", "Model – View – Component", "Module – View – Controller", "Model – Validation – Controller"], answer: 0 },
+      { q: "Welche Komponente nimmt in MVC die Anfrage entgegen und wählt die View aus?", options: ["Controller", "Model", "View", "Middleware"], answer: 0 }
     ],
     a_ux: [
-      { q: "Was ist ein Ziel guter UX?", options: ["Benutzer*innen erreichen ihr Ziel einfach und ohne Frust", "Möglichst viele Funktionen auf einer Seite", "Möglichst viele Animationen"], answer: 0 }
+      { q: "Was ist das wichtigste Ziel guter UX?", options: ["Benutzer*innen erreichen ihr Ziel einfach und ohne Frust", "Möglichst viele Funktionen sind auf einen Blick sichtbar", "Die Oberfläche folgt den neuesten Designtrends", "Jede Aktion wird durch eine Animation hervorgehoben"], answer: 0 }
     ],
     b_expert: [
-      { q: "Wann wird ein Trigger ausgeführt?", options: ["Automatisch bei einem Ereignis wie INSERT, UPDATE oder DELETE", "Nur manuell per Aufruf", "Beim Neustart des Servers"], answer: 0 },
-      { q: "Was ist eine Stored Procedure?", options: ["Gespeicherter, wiederverwendbarer SQL-Code in der Datenbank", "Eine Sicherungskopie", "Ein Index"], answer: 0 }
+      { q: "Wann wird ein Trigger ausgeführt?", options: ["Automatisch bei Ereignissen wie INSERT, UPDATE oder DELETE", "Nur wenn er ausdrücklich per EXEC-Befehl aufgerufen wird", "Einmal täglich zu einer fest eingestellten Uhrzeit", "Bei jedem SELECT auf die betroffene Tabelle"], answer: 0 },
+      { q: "Was ist eine Stored Procedure?", options: ["In der Datenbank gespeicherter, aufrufbarer SQL-Code", "Eine gespeicherte Abfrage, die wie eine Tabelle gelesen wird", "Eine automatische Sicherung der gesamten Datenbank", "Eine Regel, die ungültige Werte in Spalten verhindert"], answer: 0 }
     ],
     b_perf: [
-      { q: "Was beschleunigt Suchabfragen auf großen Tabellen typischerweise?", options: ["Ein passender Index", "Mehr Spalten", "SELECT * statt einzelner Spalten"], answer: 0 },
-      { q: "Was prüft ein Stresstest?", options: ["Das Verhalten unter sehr hoher Last", "Die Rechtschreibung der Oberfläche", "Die Codekonventionen"], answer: 0 }
+      { q: "Was beschleunigt Suchabfragen auf großen Tabellen typischerweise?", options: ["Ein passender Index auf die gefilterten Spalten", "Ein zusätzlicher Fremdschlüssel auf jeder Spalte", "SELECT * statt einzelner Spaltennamen", "Möglichst viele Spalten in einer Tabelle"], answer: 0 },
+      { q: "Was prüft ein Stresstest?", options: ["Das Verhalten unter Last über der erwarteten Spitze", "Ob alle Funktionen fachlich korrekt umgesetzt sind", "Wie schnell sich die Anwendung installieren lässt", "Ob der Code den Konventionen des Teams folgt"], answer: 0 }
     ],
     b_orm: [
-      { q: "Was macht ein ORM wie Entity Framework?", options: ["Es bildet Datenbanktabellen auf Objekte im Code ab", "Es ersetzt die Datenbank", "Es verschlüsselt Verbindungen"], answer: 0 }
+      { q: "Was macht ein ORM wie Entity Framework?", options: ["Es bildet Datenbanktabellen auf Objekte im Code ab", "Es ersetzt die Datenbank durch Objekte im Speicher", "Es optimiert SQL-Abfragen direkt im Datenbankserver", "Es verschlüsselt die Verbindung zur Datenbank"], answer: 0 }
     ],
     c_rest: [
-      { q: "Welche HTTP-Methode legt bei REST typischerweise eine neue Ressource an?", options: ["POST", "GET", "HEAD"], answer: 0 },
-      { q: "Was bedeutet „zustandslos“ bei REST?", options: ["Jede Anfrage enthält alle nötigen Informationen", "Der Server speichert keine Daten", "Es gibt keine Statuscodes"], answer: 0 }
+      { q: "Welche HTTP-Methode legt bei REST typischerweise eine neue Ressource an?", options: ["POST", "GET", "PATCH", "HEAD"], answer: 0 },
+      { q: "Was bedeutet „zustandslos“ bei REST?", options: ["Jede Anfrage enthält alle Informationen, die der Server braucht", "Der Server speichert grundsätzlich keine Daten in einer Datenbank", "Antworten enthalten keine HTTP-Statuscodes", "Jede Ressource darf nur einmal abgerufen werden"], answer: 0 }
     ],
     c_net: [
-      { q: "Wozu dient ein Load Balancer?", options: ["Er verteilt Anfragen auf mehrere Server", "Er speichert Cookies", "Er komprimiert Bilder"], answer: 0 },
-      { q: "Was ist ein Problem von In-Memory-Sessions bei mehreren Servern?", options: ["Die Session liegt nur auf einem Server vor", "Sessions sind dann immer verschlüsselt", "Cookies funktionieren nicht mehr"], answer: 0 }
+      { q: "Wozu dient ein Load Balancer?", options: ["Er verteilt Anfragen auf mehrere Server", "Er speichert Antworten zwischen, um Server zu entlasten", "Er übersetzt Domainnamen in IP-Adressen", "Er filtert schädlichen Datenverkehr aus dem Netz"], answer: 0 },
+      { q: "Welches Problem haben In-Memory-Sessions bei mehreren Servern?", options: ["Die Session liegt nur auf dem Server, der sie angelegt hat", "Sessions werden bei jeder Anfrage neu verschlüsselt", "Der Browser kann dann keine Cookies mehr speichern", "Sessions laufen immer nach genau einer Minute ab"], answer: 0 }
     ],
     d_principles: [
-      { q: "Wofür steht das „S“ in SOLID?", options: ["Single Responsibility Principle", "Simple Code Principle", "Static Typing Principle"], answer: 0 },
-      { q: "Was besagt DRY?", options: ["Don't Repeat Yourself – Wissen nicht doppelt im Code halten", "Debug Rarely, Yearly", "Daten regelmäßig sichern"], answer: 0 },
-      { q: "Was macht das Factory-Pattern?", options: ["Es kapselt die Erzeugung von Objekten", "Es verbindet zwei Datenbanken", "Es protokolliert Fehler"], answer: 0 }
+      { q: "Wofür steht das „S“ in SOLID?", options: ["Single Responsibility Principle", "Separation of Concerns Principle", "Substitution Principle", "Simple Design Principle"], answer: 0 },
+      { q: "Was besagt DRY?", options: ["Wissen soll nur an einer Stelle im Code stehen", "Code soll möglichst kurz und ohne Kommentare sein", "Jede Funktion darf nur einen Rückgabewert haben", "Fehler sollen nie stillschweigend ignoriert werden"], answer: 0 },
+      { q: "Was macht das Factory-Pattern?", options: ["Es kapselt die Erzeugung von Objekten", "Es stellt sicher, dass es nur eine Instanz gibt", "Es benachrichtigt Objekte über Änderungen", "Es passt inkompatible Schnittstellen an"], answer: 0 }
     ],
     d_design: [
-      { q: "Was bedeutet gutes Ressourcenmanagement z. B. bei Datenbankverbindungen?", options: ["Verbindungen schließen bzw. freigeben (using/Dispose)", "Verbindungen immer offen lassen", "Für jede Zeile eine neue Verbindung öffnen"], answer: 0 }
+      { q: "Was bedeutet gutes Ressourcenmanagement bei Datenbankverbindungen?", options: ["Verbindungen nach Gebrauch freigeben, z. B. mit using", "Eine Verbindung beim Start öffnen und nie schließen", "Für jede gelesene Zeile eine neue Verbindung öffnen", "Verbindungen erst beim Beenden der Anwendung schließen"], answer: 0 }
     ],
     e_basics: [
-      { q: "Was testet ein Unit Test?", options: ["Eine kleine, isolierte Einheit wie eine Methode", "Das Gesamtsystem beim Kunden", "Die Netzwerkverbindung"], answer: 0 },
-      { q: "Wer führt Akzeptanztests typischerweise ab?", options: ["Fachbereich bzw. Kund*innen", "Nur der Compiler", "Niemand – sie laufen nie"], answer: 0 }
+      { q: "Was testet ein Unit Test?", options: ["Eine kleine, isolierte Einheit wie eine Methode", "Das Zusammenspiel mehrerer Komponenten", "Das Gesamtsystem aus Sicht der Kund*innen", "Das Verhalten der Anwendung unter hoher Last"], answer: 0 },
+      { q: "Wer führt Akzeptanztests typischerweise durch?", options: ["Fachbereich bzw. Kund*innen", "Die Entwickler*innen selbst", "Ein automatischer Build-Server", "Externe Penetrationstester*innen"], answer: 0 }
     ],
     e_concept: [
-      { q: "Was gehört in ein Testkonzept?", options: ["Testziele, Umfang, Testarten, Verantwortlichkeiten und Abnahmekriterien", "Nur der Quellcode", "Das Firmenlogo"], answer: 0 }
+      { q: "Was gehört in ein Testkonzept?", options: ["Testziele, Umfang, Testarten und Abnahmekriterien", "Der vollständige Quellcode aller Testfälle", "Eine Liste aller bisher gefundenen Fehler mit Priorität", "Die Benutzerdokumentation der Anwendung"], answer: 0 }
     ],
     h_law: [
-      { q: "Wofür steht DSGVO?", options: ["Datenschutz-Grundverordnung", "Datensicherungs-Grundverordnung", "Digitale Standard-Verordnung"], answer: 0 },
-      { q: "Wann darf eine Website nicht notwendige Tracking-Cookies setzen?", options: ["Erst nach Einwilligung der Nutzer*innen", "Immer", "Nur am Wochenende"], answer: 0 }
+      { q: "Wofür steht DSGVO?", options: ["Datenschutz-Grundverordnung", "Datensicherheits-Grundverordnung", "Datenschutz-Gesetzesverordnung", "Digitale Sicherheits-Grundverordnung"], answer: 0 },
+      { q: "Wann darf eine Website nicht notwendige Tracking-Cookies setzen?", options: ["Erst nach Einwilligung der Nutzer*innen", "Sobald ein Hinweis-Banner angezeigt wird", "Wenn sie in der Datenschutzerklärung stehen", "Wenn die Daten anonymisiert gespeichert werden"], answer: 0 }
     ],
     g_re1: [
-      { q: "Was ist eine nicht-funktionale Anforderung?", options: ["Eine Qualitätseigenschaft wie Performance oder Sicherheit", "Eine konkrete Funktion wie „Rechnung drucken“", "Ein Programmierfehler"], answer: 0 }
+      { q: "Was ist eine nicht-funktionale Anforderung?", options: ["Eine Qualitätseigenschaft wie Antwortzeit oder Sicherheit", "Eine konkrete Funktion wie „Rechnung als PDF drucken“", "Eine Anforderung, die nicht umgesetzt werden muss", "Eine Anforderung, die nur das Datenbankschema betrifft"], answer: 0 }
     ],
     l_repeat: [
-      { q: "Welche durchschnittliche Laufzeit hat Quicksort?", options: ["O(n log n)", "O(n²)", "O(1)"], answer: 0 },
-      { q: "Was ermöglichen Generics?", options: ["Typsichere, wiederverwendbare Klassen und Methoden", "Schnellere Netzwerkverbindungen", "Automatisches Testen"], answer: 0 },
-      { q: "Auf welcher OSI-Schicht arbeitet IP?", options: ["Schicht 3 – Vermittlung", "Schicht 1 – Bitübertragung", "Schicht 7 – Anwendung"], answer: 0 }
+      { q: "Welche durchschnittliche Laufzeit hat Quicksort?", options: ["O(n log n)", "O(n²)", "O(n)", "O(log n)"], answer: 0 },
+      { q: "Was ermöglichen Generics?", options: ["Typsichere, wiederverwendbare Klassen und Methoden", "Klassen, die zur Laufzeit beliebige Typen annehmen", "Automatische Umwandlung zwischen allen Datentypen", "Mehrfachvererbung von Klassen in C#"], answer: 0 },
+      { q: "Auf welcher OSI-Schicht arbeitet IP?", options: ["Schicht 3 – Vermittlung", "Schicht 2 – Sicherung", "Schicht 4 – Transport", "Schicht 7 – Anwendung"], answer: 0 }
     ]
   }
 };

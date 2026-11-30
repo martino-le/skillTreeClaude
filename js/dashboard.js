@@ -72,6 +72,7 @@
   }
 
   async function open() {
+    if (!ST.isTrainer || !ST.isTrainer()) return ST.toast("🔒", "Die Trainer-Übersicht ist nur für Trainer*innen", "err");
     await ST.store.flush();
     const m = ST.modal("👥 Trainer-Übersicht", `<p class="muted">Lade Profile …</p>`, { wide: true });
     const bodyEl = m.querySelector(".modal-body");
@@ -84,7 +85,7 @@
     }
     const draw = () => {
       bodyEl.innerHTML = `<p class="muted">${rows.length} Lehrling${rows.length === 1 ? "" : "e"} · Prozentwerte = abgehakte Anforderungen. Spaltenköpfe zum Sortieren anklicken.</p>${table(rows)}
-        ${rows.length < 2 ? `<p class="muted small">Tipp: Lege über das Profil-Menü oben weitere Lehrlinge an, um sie hier zu vergleichen.</p>` : ""}`;
+        ${rows.length < 2 ? `<p class="muted small">Tipp: Lehrlinge registrieren sich selbst über „Neu hier?“ – oder du legst Konten über das Profil-Menü an.</p>` : ""}`;
       bodyEl.querySelectorAll("[data-sort]").forEach((h) => h.addEventListener("click", () => {
         const k = h.dataset.sort;
         if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = k === "name" ? 1 : -1; }

@@ -184,7 +184,7 @@
         ${n.prereqs.length || n.requiresAll ? `<button class="btn small ${pathOn ? "active" : ""}" data-path title="Alle vorausgehenden Skills hervorheben (P)">🧭 ${pathOn ? "Pfad ausblenden" : "Pfad hervorheben"}</button>` : ""}
       </div>
       ${pathInfo}
-      ${missing.length ? `<div class="lock-note">🔒 ${editable ? "Voraussetzungen noch offen (Sperren ist aus – du kannst trotzdem abhaken)." : "Schließe zuerst die Voraussetzungen ab, um diesen Skill freizuschalten."}</div>` : ""}
+      ${missing.length && st !== "done" ? `<div class="hint-note">💡 Empfohlene Reihenfolge: ${missing.length === 1 ? "Ein vorausgehender Skill ist" : `${missing.length} vorausgehende Skills sind`} noch offen. Du kannst diesen Skill trotzdem jederzeit abhaken.</div>` : ""}
       <h3>Anforderungen</h3>
       ${hiddenCount ? `<div class="filter-note">${hiddenCount} Anforderung${hiddenCount > 1 ? "en" : ""} durch Filter ausgeblendet · <button class="linkish" data-clearfilter>Filter zurücksetzen</button></div>` : ""}
       <ul class="reqs">
@@ -209,10 +209,11 @@
         <button class="btn" data-all="1" ${visible.every((r) => ST.state.checked[r.id]) ? "disabled" : ""}>Alle abhaken</button>
         <button class="btn" data-all="0" ${visible.some((r) => ST.state.checked[r.id]) ? "" : "disabled"}>Zurücksetzen</button></div>` : ""}
       ${quizBlock(n)}
+      ${ST.suggest ? ST.suggest.panelBlock(n) : ""}
       ${n.resources.length ? `<h3>📚 Lernressourcen</h3><ul class="resources">${n.resources.filter((r) => ST.safeUrl(r.url)).map((r) => `<li><a href="${esc(ST.safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a><span class="muted"> · ${esc(new URL(r.url).hostname.replace(/^www\./, ""))}</span></li>`).join("")}</ul>` : ""}
       ${n.requiresAll && missing.length ? `<h3>Noch offen (${missing.length} Skills)</h3><div class="links">${missing.map(linkHtml).join("")}</div>` : ""}
-      ${n.prereqs.length ? `<h3>Voraussetzungen</h3><div class="links">${n.prereqs.map(linkHtml).join("")}</div>` : ""}
-      ${n.dependents.length ? `<h3>Schaltet frei</h3><div class="links">${n.dependents.map(linkHtml).join("")}</div>` : ""}
+      ${n.prereqs.length ? `<h3>Baut auf auf</h3><div class="links">${n.prereqs.map(linkHtml).join("")}</div>` : ""}
+      ${n.dependents.length ? `<h3>Grundlage für</h3><div class="links">${n.dependents.map(linkHtml).join("")}</div>` : ""}
       <p class="kbd-hint">Tastatur: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> Skill wechseln · <kbd>1</kbd>–<kbd>9</kbd> abhaken · <kbd>P</kbd> Pfad · <kbd>Strg</kbd>+<kbd>Z</kbd> rückgängig</p>`;
   }
 
@@ -276,6 +277,8 @@
       });
     }));
 
+    if (ST.suggest) ST.suggest.wirePanel(body, n);
+
     // Quiz
     body.querySelectorAll("[data-quizstart]").forEach((b) => b.addEventListener("click", () => startQuiz(n, b.dataset.quizstart === "practice")));
     body.querySelectorAll("[data-quizclose]").forEach((b) => b.addEventListener("click", () => { quiz = null; render(); }));
@@ -300,7 +303,6 @@
     if (!n || ST.ui.editMode) return;
     const r = n.reqs.filter(ST.reqVisible)[i];
     if (!r) return;
-    if (!ST.canEdit(n)) return ST.toast("🔒", "Erst die Voraussetzungen abschließen");
     ST.setChecked([r.id], !ST.state.checked[r.id]);
   }
 
