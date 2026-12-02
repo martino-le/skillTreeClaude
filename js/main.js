@@ -185,15 +185,17 @@
       <div class="menu-label">Zeitpunkt (Wann)</div>
       <div class="fchips">${chip("data-sem", "all", f.sem === "all", "Alle")}${Object.entries(ST.SEM_LABELS).map(([k, l]) => chip("data-sem", k, f.sem === k, l)).join("")}</div>
       <div class="menu-label">Lernort (Wo)</div>
-      <div class="fchips">${chip("data-wo", "Labor", f.wo.Labor, "Labor")}${chip("data-wo", "Team", f.wo.Team, "Team")}</div>
+      <div class="fchips">${ST.LERNORTE.map((w) => chip("data-wo", w, f.wo[w] !== false, w === "Schule" ? "Berufsschule" : w)).join("")}</div>
       <div class="menu-label">Ausbilder*in / Abteilung (Wer)</div>
       <div class="fchips">${wers.map((w) => chip("data-wer", w, f.wer.includes(w), w)).join("")}${chip("data-wer", "—", f.wer.includes("—"), "ohne Angabe")}</div>
       <p class="muted small">Skills ohne passende Anforderung werden ausgeblendet. In der Seitenleiste erscheinen nur passende Anforderungen.</p>
       <div class="p-actions"><button class="btn small" data-freset ${ST.filterActive() ? "" : "disabled"}>Filter zurücksetzen</button></div>`;
     $$("#filterPop [data-sem]").forEach((b) => b.addEventListener("click", () => { f.sem = b.dataset.sem; filtersChanged(); }));
     $$("#filterPop [data-wo]").forEach((b) => b.addEventListener("click", () => {
-      f.wo[b.dataset.wo] = !f.wo[b.dataset.wo];
-      if (!f.wo.Labor && !f.wo.Team) f.wo[b.dataset.wo === "Labor" ? "Team" : "Labor"] = true;
+      const w = b.dataset.wo;
+      f.wo[w] = f.wo[w] === false;
+      // mindestens ein Lernort bleibt aktiv
+      if (ST.LERNORTE.every((x) => f.wo[x] === false)) f.wo[w] = true;
       filtersChanged();
     }));
     $$("#filterPop [data-wer]").forEach((b) => b.addEventListener("click", () => {
@@ -209,7 +211,7 @@
     ST.render();
   }
   ST.on("clearfilters", () => {
-    ST.ui.filters = { sem: "all", wo: { Labor: true, Team: true }, wer: [] };
+    ST.ui.filters = { sem: "all", wo: { Labor: true, Team: true, Schule: true }, wer: [] };
     filtersChanged();
   });
 

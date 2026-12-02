@@ -39,7 +39,7 @@
           const links = note && note.links.length ? `<div class="links">${note.links.map((l) => `<a href="${esc(l.url)}">${esc(l.label || l.url)}</a>`).join(" · ")}</div>` : "";
           return `<tr class="${on ? "done" : "open"}">
             <td class="mark">${on ? "✔" : "☐"}</td>
-            <td>${esc(r.t)}<div class="meta">${[`${r.lj}. Lj`, r.wo, r.wann, r.wer && `Wer: ${r.wer}`, r.src != null ? `Lehrstoff Zeile ${[].concat(r.src).join(", ")}` : "eigene Anforderung"].filter(Boolean).map(esc).join(" · ")}</div></td>
+            <td>${esc(r.t)}<div class="meta">${[`${r.lj}. Lj`, r.wo, r.wann, r.wer && `Wer: ${r.wer}`, ST.srcLabel(r) || "eigene Anforderung"].filter(Boolean).map(esc).join(" · ")}</div></td>
             <td class="date">${on ? fmtDate(on) : "–"}</td>
             <td>${note && note.text ? `<div class="note">${esc(note.text)}</div>` : ""}${links}</td></tr>`;
         }).join("");

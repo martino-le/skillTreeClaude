@@ -77,18 +77,26 @@
       ${editor}`;
   }
 
-  // Quelle im Dokument LehrstoffLehrjahre.docx (Feld „src“ = Zeilennummer)
+  // Quellen: LehrstoffLehrjahre.docx (Feld „src“ = Zeilennummer) und Lehrpläne (Feld „lp“ = ID in lehrplan.js)
   const openSrc = new Set();
-  const srcRows = (r) => (r.src == null ? [] : [].concat(r.src));
+  const { srcRows, lpIds } = ST;
   const docRow = (n) => window.LEHRSTOFF && window.LEHRSTOFF.rows.find((x) => x.row === n);
   function srcChip(r) {
-    const s = srcRows(r);
-    if (!s.length) return `<span class="chip src-none" title="Diese Anforderung stammt nicht aus LehrstoffLehrjahre.docx (im Editor ergänzt)">eigene Anforderung</span>`;
-    return `<button type="button" class="chip linkchip src-chip ${openSrc.has(r.id) ? "on" : ""}" data-src="${esc(r.id)}" title="Originaltext aus LehrstoffLehrjahre.docx anzeigen">📄 Zeile ${s.join(", ")}</button>`;
+    const s = srcRows(r), l = lpIds(r);
+    if (!s.length && !l.length) return `<span class="chip src-none" title="Diese Anforderung stammt weder aus LehrstoffLehrjahre.docx noch aus einem Lehrplan (im Editor ergänzt)">eigene Anforderung</span>`;
+    const label = [s.length && `📄 Zeile ${s.join(", ")}`, l.length && `📘 ${l.join(", ")}`].filter(Boolean).join(" · ");
+    return `<button type="button" class="chip linkchip src-chip ${openSrc.has(r.id) ? "on" : ""}" data-src="${esc(r.id)}" title="Originaltext aus Lehrstoff-Dokument bzw. Lehrplan anzeigen">${label}</button>`;
+  }
+  function lpQuote(id) {
+    const it = ST.lpItem(id);
+    if (!it) return `<blockquote class="src-quote">${esc(id)}: Lehrplantext nicht geladen (lehrplan.js fehlt).</blockquote>`;
+    const doc = (window.LEHRPLAN.docs || {})[it.doc] || {};
+    const head = [doc.short || it.doc, it.subject, it.area, it.klasse && `${[].concat(it.klasse).join(".–")}. Klasse`].filter(Boolean).map(esc).join(" · ");
+    return `<blockquote class="src-quote lp"><div class="sq-head">📘 ${esc(id)} · ${head}</div>${esc(it.text)}</blockquote>`;
   }
   function srcQuote(r) {
     if (!openSrc.has(r.id)) return "";
-    return srcRows(r).map((s) => {
+    return lpIds(r).map(lpQuote).join("") + srcRows(r).map((s) => {
       const d = docRow(s);
       if (!d) return `<blockquote class="src-quote">Zeile ${s}: Originaltext nicht geladen (lehrstoff.js fehlt).</blockquote>`;
       return `<blockquote class="src-quote"><div class="sq-head">LehrstoffLehrjahre.docx · Zeile ${s} · ${d.lj}. Lj${d.wo ? ` · ${esc(d.wo)}` : ""}${d.wann ? ` · ${esc(d.wann)}` : ""}${d.wer ? ` · ${esc(d.wer)}` : ""}</div>${esc(d.text)}</blockquote>`;
@@ -167,7 +175,7 @@
   function view(n, t) {
     const st = ST.status(n), c = ST.doneCount(n);
     const editable = ST.canEdit(n);
-    const missing = n.requiresAll ? ST.tree.nodes.filter((o) => o !== n && !ST.isDone(o)).map((o) => o.id) : n.prereqs.filter((p) => !ST.isDone(ST.tree.byId[p]));
+    const missing = n.requiresAll ? ST.tree.nodes.filter((o) => o !== n && !o.elective && !ST.isDone(o)).map((o) => o.id) : n.prereqs.filter((p) => !ST.isDone(ST.tree.byId[p]));
     const visible = n.reqs.filter(ST.reqVisible);
     const hiddenCount = n.reqs.length - visible.length;
     const pathOn = ST.ui.pathTo === n.id;
@@ -181,6 +189,7 @@
       <div class="p-chips">
         <span class="chip track" style="background:${t.color}">${esc(t.name)}</span>
         <span class="chip">${n.year}. Lehrjahr</span>
+        ${n.elective ? `<span class="chip elective" title="Freigegenstand bzw. unverbindliche Übung – zählt nicht für „Bereit für die LAP“">Wahlfach</span>` : ""}
         <span class="chip state-${st}">${ST.STATUS_TEXT[st]}</span>
       </div>
       <h2>${esc(n.title)}</h2>

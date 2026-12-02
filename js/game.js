@@ -46,7 +46,7 @@
     return { level: L, xp: x, into: x - start, need: next - start, next };
   }
   function rank(s = ST.state) {
-    if (ST.tree.nodes.every((n) => ST.isDone(n, s))) return RANKS[RANKS.length - 1];
+    if (ST.tree.nodes.every((n) => n.elective || ST.isDone(n, s))) return RANKS[RANKS.length - 1];
     const share = xp(s) / maxXp();
     let r = RANKS[0];
     for (const k of RANKS.slice(0, -1)) if (share >= k.min) r = k;

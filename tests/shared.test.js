@@ -66,3 +66,13 @@ test("Standardfragen: vier Antworten, gültige Lösung, stabile IDs", () => {
     ids.add(q.id);
   }
 });
+
+test("Wahlfächer zählen nicht für den Schlussstein", () => {
+  const model = SH.buildModel(loadDefaultTree());
+  const cap = model.nodes.find((n) => n.requiresAll);
+  const anc = SH.ancestors(model, cap.id);
+  const electives = model.nodes.filter((n) => n.elective);
+  assert.ok(electives.length >= 3);
+  for (const n of electives) assert.ok(!anc.has(n.id), `${n.id} darf nicht Voraussetzung für ${cap.id} sein`);
+  assert.ok(anc.has("i_net1") && anc.has("w_money"), "neue Pflicht-Skills gehören dazu");
+});

@@ -228,6 +228,7 @@ function open(dataDir, { log = console.log } = {}) {
     writeTree(def);
     setMeta("tree_custom", false);
     setMeta(Sync.BASELINE_KEY, Sync.baselineOf(def));
+    setMeta(Sync.VERSION_KEY, def.version || 1);
   }
   const treeIsCustom = () => !!getMeta("tree_custom", false);
   const markTreeCustom = () => setMeta("tree_custom", true);

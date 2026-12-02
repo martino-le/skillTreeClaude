@@ -95,7 +95,7 @@ window.ST = (() => {
     pathTo: null,
     editMode: false,
     view: "tree",
-    filters: Object.assign({ sem: "all", wo: { Labor: true, Team: true }, wer: [] }, ST.lsGet("st-filters", {}))
+    filters: Object.assign({ sem: "all", wo: { Labor: true, Team: true, Schule: true }, wer: [] }, ST.lsGet("st-filters", {}))
   };
   ST.saveFilters = () => ST.lsSet("st-filters", ST.ui.filters);
 
@@ -232,8 +232,15 @@ window.ST = (() => {
   ST.hasQuiz = (n) => n.quiz && n.quiz.length > 0;
   ST.quizNeeded = (n, s = S()) => ST.hasQuiz(n) && s.settings.quizRequired && !(s.quiz[n.id] && s.quiz[n.id].passed);
   ST.isDone = (n, s = S()) => ST.reqsDone(n, s) && !ST.quizNeeded(n, s);
+  // Quellen einer Anforderung: src = Zeile(n) in LehrstoffLehrjahre.docx, lp = ID(s) im Lehrplan-Katalog (lehrplan.js)
+  ST.srcRows = (r) => (r.src == null ? [] : [].concat(r.src));
+  ST.lpIds = (r) => (r.lp == null ? [] : [].concat(r.lp));
+  ST.lpItem = (id) => (window.LEHRPLAN && window.LEHRPLAN.items.find((x) => x.id === id)) || null;
+  ST.srcLabel = (r) => [ST.srcRows(r).length && `Lehrstoff Zeile ${ST.srcRows(r).join(", ")}`, ST.lpIds(r).length && `Lehrplan ${ST.lpIds(r).join(", ")}`].filter(Boolean).join(" · ");
+  // Wahlfächer (elective: Freigegenstände/unverbindliche Übungen) zählen nicht für Schlussstein, Lehrjahr und Rang
+  ST.isElective = (n) => !!n.elective;
   ST.prereqsDone = (n, s = S()) => n.prereqs.every((p) => ST.isDone(ST.tree.byId[p], s)) &&
-    (!n.requiresAll || ST.tree.nodes.every((o) => o === n || ST.isDone(o, s)));
+    (!n.requiresAll || ST.tree.nodes.every((o) => o === n || o.elective || ST.isDone(o, s)));
   ST.status = (n, s = S()) => {
     if (ST.isDone(n, s)) return "done";
     const c = ST.doneCount(n, s);
@@ -251,12 +258,12 @@ window.ST = (() => {
     if (s.quiz[n.id] && s.quiz[n.id].at > max) max = s.quiz[n.id].at;
     return max || null;
   };
-  ST.yearDone = (y, s = S()) => ST.tree.nodes.filter((n) => n.year === y).every((n) => ST.isDone(n, s));
+  ST.yearDone = (y, s = S()) => ST.tree.nodes.filter((n) => n.year === y && !n.elective).every((n) => ST.isDone(n, s));
   ST.ancestors = (id) => {
     const out = new Set();
     const walk = (x) => ST.tree.byId[x].prereqs.forEach((p) => { if (!out.has(p)) { out.add(p); walk(p); } });
     walk(id);
-    if (ST.tree.byId[id].requiresAll) ST.tree.nodes.forEach((n) => n.id !== id && out.add(n.id));
+    if (ST.tree.byId[id].requiresAll) ST.tree.nodes.forEach((n) => n.id !== id && !n.elective && out.add(n.id));
     return out;
   };
   ST.descendants = (id) => {
@@ -277,13 +284,16 @@ window.ST = (() => {
     ST.tree.nodes.forEach((n) => n.reqs.forEach((r) => ST.werTags(r).forEach((t) => set.add(t))));
     return [...set].sort();
   };
+  // Lernorte: Labor und Team im Lehrbetrieb, Schule = Berufsschule (Lehrplan)
+  ST.LERNORTE = ["Labor", "Team", "Schule"];
+  const woFiltered = (f) => ST.LERNORTE.some((w) => f.wo[w] === false);
   ST.filterActive = () => {
     const f = ST.ui.filters;
-    return f.sem !== "all" || !f.wo.Labor || !f.wo.Team || f.wer.length > 0;
+    return f.sem !== "all" || woFiltered(f) || f.wer.length > 0;
   };
   ST.filterCount = () => {
     const f = ST.ui.filters;
-    return (f.sem !== "all" ? 1 : 0) + (!f.wo.Labor || !f.wo.Team ? 1 : 0) + (f.wer.length ? 1 : 0);
+    return (f.sem !== "all" ? 1 : 0) + (woFiltered(f) ? 1 : 0) + (f.wer.length ? 1 : 0);
   };
   ST.reqVisible = (r) => {
     const f = ST.ui.filters;

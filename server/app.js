@@ -31,7 +31,7 @@ const EXAM_TTL_MS = 24 * 3600e3;
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8" };
 // Nur diese Dateien werden ausgeliefert – content.js, exam-questions.js und skills.js (mit Lösungen) bleiben am Server
-const STATIC_RE = /^\/(index\.html|styles\.css|lehrstoff\.js|js\/[\w-]+\.js)$/;
+const STATIC_RE = /^\/(index\.html|styles\.css|lehrstoff\.js|lehrplan\.js|js\/[\w-]+\.js)$/;
 const SEC_HEADERS = { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" };
 
 const httpError = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
@@ -43,7 +43,12 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   const store = DB.open(dataDir, { log });
   const { users } = store;
 
-  // Standardfragen aus den Dateien abgleichen (ändert nichts, was im Editor bearbeitet wurde)
+  // Neue Standard-Skills (skills.js, „since“) übernehmen und Standardfragen aus den Dateien abgleichen
+  // (beides ändert nichts, was im Editor bearbeitet wurde)
+  try {
+    const s = Sync.applySkills(store, loadDefaultTree());
+    if (s.added.length) log(`Skilltree auf Version ${s.to} erweitert: ${s.added.length} neue Skills, ${s.tracks.length} neue Bereiche, ${s.links.length} neue Abhängigkeiten.`);
+  } catch (e) { log("Übernahme neuer Standard-Skills fehlgeschlagen:", e.message); }
   try {
     const p = Sync.apply(store, loadDefaultTree());
     if (p.changes) log(`Standardfragen abgeglichen: ${p.added.length} neu, ${p.updated.length} aktualisiert, ${p.removed.length} entfernt.`);

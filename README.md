@@ -1,6 +1,7 @@
 # Skilltree Applikationsentwicklung
 
-Interaktiver Skilltree zum Lehrstoff aus `LehrstoffLehrjahre.docx` (Lehrjahr 1–4).
+Interaktiver Skilltree zum Lehrstoff aus `LehrstoffLehrjahre.docx` (Lehrjahr 1–4), ergänzt um die Lehrpläne im
+Ordner `lehrplaene/` (Berufsbild, Rahmenlehrplan der Berufsschule, Wiener Landeslehrplan).
 
 ## Starten
 
@@ -154,6 +155,28 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
 - **Rückgängig/Wiederherstellen** mit Strg+Z / Strg+Y
 - **Migration**: Ändern sich Skill-IDs, hilft `renames` in `skills.js` (`{ "alteId": "neueId" }`) bzw. `aliases` an Skills/Anforderungen. Unbekannte Haken werden aufbewahrt, nicht gelöscht.
 
+## Erweiterung aus den Lehrplänen (Version 2)
+
+Die drei PDFs in `lehrplaene/` sind über **`lehrplan.js`** eingebunden: ein Katalog mit wörtlichen Auszügen
+(ID, Dokument, Gegenstand/Position, Kompetenzbereich, Klasse). Daraus entstanden 51 neue Skills und fünf neue Bereiche:
+**Sicherheit & Recht**, **IT-Infrastruktur**, **Mathematik & Logik**, **Sprache & Kommunikation** und
+**Wirtschaft & Gesellschaft** – dazu neue Skills in den bestehenden Bereichen und neue Abhängigkeiten
+(z. B. *Netzwerk-Grundlagen* → *Verteilte Systeme*, *Projektpraktikum* → *LAP-Projekt*).
+
+| Feld | Bedeutung |
+|---|---|
+| `lp` (Anforderung) | ID(s) im Lehrplan-Katalog; in der App zeigt der Chip **📘 ID** den Originaltext |
+| `wo: "Schule"` | Lernort Berufsschule (eigener Filter „Berufsschule“) |
+| `elective: true` | Wahlfach (Freigegenstand) – gestrichelter Ring, zählt nicht für „Bereit für die LAP“, Lehrjahr und Rang |
+| `since: 2` | Skill kam mit Version 2 dazu |
+
+**Bestehende Datenbanken** bekommen die neuen Skills beim nächsten Serverstart automatisch (`server/sync.js`,
+`applySkills`): nur hinzufügen, nie ändern – Fortschritt, Editor-Änderungen und eingereichte Fragen bleiben.
+Danach gilt `meta.tree_version = 2`; ein später im Editor gelöschter neuer Skill kommt nicht wieder.
+
+Bewusst nicht aufgenommen (siehe Kopf von `lehrplan.js`): Inhalte, die das .docx schon abdeckt, sowie Religion,
+Sport, Lebende Fremdsprache, Angewandte Informatik, Demokratiewerkstatt und Förderunterricht.
+
 ## Herkunft der Inhalte prüfen
 
 Jede Anforderung in `skills.js` hat ein Feld `src` = Zeilennummer der Tabelle in `LehrstoffLehrjahre.docx`
@@ -163,6 +186,10 @@ Jede Anforderung in `skills.js` hat ein Feld `src` = Zeilennummer der Tabelle in
 node tools/check-sources.js           # prüfen
 node tools/check-sources.js --write   # nach Änderungen am Dokument: lehrstoff.js neu erzeugen
 ```
+
+Anforderungen aus den Lehrplänen haben statt `src` das Feld `lp`. Der Check prüft auch diese: Jede `lp`-ID muss im
+Katalog stehen, jeder Katalog-Eintrag muss verwendet werden, und der Text muss zum Lehrplantext passen. Ist
+`pdftotext` (poppler) installiert – in der CI unter Linux der Fall –, wird jeder Katalogtext wörtlich in den PDFs gesucht.
 
 Der Check liest das .docx direkt und schlägt fehl (Exit-Code 1), wenn eine Anforderung keine oder eine
 ungültige Quelle hat, eine Dokumentzeile nirgends vorkommt, ein Text kaum zur Quellzeile passt
@@ -215,6 +242,7 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `server/defaults.js` | Lädt den Standard-Skilltree aus skills.js, content.js, exam-questions.js |
 | `tests/` | Automatische Tests (`npm test`) |
 | `lehrstoff.js` | Aus dem .docx erzeugte Originaltexte (nicht von Hand ändern) |
+| `lehrplan.js` | Lehrplan-Katalog: wörtliche Auszüge aus den PDFs in `lehrplaene/` (Quellen der `lp`-Anforderungen) |
 | `tools/check-sources.js` | Herkunfts-Check Skilltree ↔ Dokument |
 | `tools/check-questions.js` | Check auf verräterische Antwortlängen |
 | `tools/export-questions.js` | Fragen und Lernressourcen aus der Datenbank zurück in die Dateien schreiben |

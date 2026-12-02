@@ -144,7 +144,7 @@
       if (pos[n.id].hidden) continue;
       const t = T.trackById[n.track];
       const el = document.createElement("button");
-      el.className = "node" + (isCap(n) ? " capstone" : "");
+      el.className = "node" + (isCap(n) ? " capstone" : "") + (n.elective ? " elective" : "");
       el.style.left = pos[n.id].x + "px";
       el.style.top = pos[n.id].y + "px";
       el.style.setProperty("--c", t.color);

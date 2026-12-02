@@ -234,6 +234,9 @@ textarea { resize: vertical; width: 100%; }
 .node .label { font-size: 14.5px; font-weight: 600; text-align: center; line-height: 1.25; color: var(--text); text-wrap: balance; }
 .node .count { font-size: 12.5px; color: var(--muted); margin-top: -4px; }
 .node.locked .orb { filter: grayscale(.85); opacity: .55; }
+/* Wahlfach (Freigegenstand): gestrichelter Ring */
+.node.elective .orb::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--c) 70%, transparent); pointer-events: none; }
+.chip.elective { border-style: dashed; }
 .node.locked .label { color: var(--muted); }
 .node.quizpending .orb { box-shadow: 0 0 0 2px var(--accent); }
 .node.done .orb { box-shadow: 0 0 0 2px var(--c), 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
@@ -351,6 +354,7 @@ body.view-list .minimap { display: none; }
   margin: 6px 0 0; padding: 6px 9px; border-left: 3px solid var(--link); border-radius: 4px;
   background: var(--surface); font-size: 12px; color: var(--text); font-style: italic;
 }
+.src-quote.lp { border-left-color: #5b9dff; }
 .sq-head { font-style: normal; font-size: 10.5px; color: var(--muted); margin-bottom: 3px; }
 .req .when { font-size: 11px; color: var(--ok); margin-top: 4px; }
 .kn { margin-right: 6px; font-size: 10px; padding: 0 4px; vertical-align: 1px; }

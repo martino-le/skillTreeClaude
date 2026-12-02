@@ -142,4 +142,62 @@ const summary = (p) => ({
   removed: p.removed, keptChanged: p.keptChanged, keptDeleted: p.keptDeleted, skipped: p.skipped
 });
 
-module.exports = { fingerprint, defaultQuestions, baselineOf, plan, apply, summary, BASELINE_KEY };
+/*
+ * Neue Standard-Skills in eine bestehende Datenbank übernehmen.
+ * Skills in skills.js mit „since: N“ kamen mit Version N des Standard-Skilltrees dazu (SKILL_DATA.version).
+ * Ist die Datenbank auf einem älteren Stand (meta.tree_version, fehlt = 1), werden genau diese Skills ergänzt –
+ * nur hinzufügen, nie ändern oder löschen:
+ *   - fehlende Skills mit since > Datenbank-Stand (samt Anforderungen und Lernressourcen; Fragen ergänzt danach apply())
+ *   - Bereiche, die diese Skills brauchen
+ *   - Abhängigkeiten bestehender Skills von den neuen Skills (konnten vorher nicht existieren)
+ * Danach gilt der neue Stand: Ein später im Editor gelöschter Skill kommt nicht wieder.
+ */
+const VERSION_KEY = "tree_version";
+function applySkills(store, tree) {
+  const target = tree.version || 1;
+  const have = store.getMeta(VERSION_KEY, 1);
+  const res = { from: have, to: Math.max(have, target), added: [], tracks: [], links: [] };
+  if (have >= target) return res;
+  store.tx(() => {
+    const cur = store.readTree();
+    const ids = new Set(cur.nodes.map((n) => n.id));
+    const fresh = tree.nodes.filter((n) => (n.since || 1) > have && !ids.has(n.id));
+    if (fresh.length) {
+      const freshIds = new Set(fresh.map((n) => n.id));
+      const all = new Set([...ids, ...freshIds]);
+      // Bereiche: Reihenfolge wie im Standard, eigene Bereiche der Datenbank bleiben erhalten
+      const curTracks = new Map(cur.tracks.map((t) => [t.id, t]));
+      const needed = new Set(fresh.map((n) => n.track));
+      const tracks = [];
+      for (const t of tree.tracks) {
+        if (curTracks.has(t.id)) tracks.push(curTracks.get(t.id));
+        else if (needed.has(t.id)) { tracks.push({ id: t.id, name: t.name, icon: t.icon, color: t.color }); res.tracks.push(t.id); }
+      }
+      for (const t of cur.tracks) if (!tracks.some((x) => x.id === t.id)) tracks.push(t);
+      // Bestehende Skills: neue Voraussetzungen, sofern sie auf einen neuen Skill zeigen
+      const defById = new Map(tree.nodes.map((n) => [n.id, n]));
+      const nodes = cur.nodes.map((n) => {
+        const d = defById.get(n.id);
+        const add = d ? (d.prereqs || []).filter((p) => freshIds.has(p) && !n.prereqs.includes(p)) : [];
+        add.forEach((p) => res.links.push(`${p} → ${n.id}`));
+        return add.length ? { ...n, prereqs: [...n.prereqs, ...add] } : n;
+      });
+      for (const n of fresh) {
+        const copy = JSON.parse(JSON.stringify(n));
+        nodes.push({ ...copy, prereqs: (copy.prereqs || []).filter((p) => all.has(p)), quiz: [], exam: [] });
+        res.added.push(n.id);
+      }
+      store.writeTree({ ...cur, tracks, nodes });
+      // Fragen der neuen Skills gelten nicht als „im Editor gelöscht“ – apply() fügt sie danach hinzu
+      const baseline = store.getMeta(BASELINE_KEY, null);
+      if (baseline) {
+        for (const q of defaultQuestions(tree)) if (freshIds.has(q.skill)) delete baseline[q.id];
+        store.setMeta(BASELINE_KEY, baseline);
+      }
+    }
+    store.setMeta(VERSION_KEY, target);
+  });
+  return res;
+}
+
+module.exports = { fingerprint, defaultQuestions, baselineOf, plan, apply, summary, applySkills, BASELINE_KEY, VERSION_KEY };

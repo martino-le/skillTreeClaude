@@ -101,6 +101,7 @@
           <label class="f">Lehrjahr<select data-f="year">${Array.from({ length: maxYear }, (_, i) => i + 1).map((y) => `<option value="${y}" ${y === draft.year ? "selected" : ""}>${y}. Lehrjahr</option>`).join("")}</select></label>
         </div>
         <label class="f-check"><input type="checkbox" data-f="requiresAll" ${draft.requiresAll ? "checked" : ""}> Schlussstein – erst freigeschaltet, wenn alle anderen Skills gemeistert sind</label>
+        <label class="f-check"><input type="checkbox" data-f="elective" ${draft.elective ? "checked" : ""}> Wahlfach – Freigegenstand, zählt nicht für Schlussstein, Lehrjahr und Rang</label>
 
         <h3>Voraussetzungen <span class="muted">(${draft.prereqs.length})</span></h3>
         <input class="pr-search" data-prsearch placeholder="Skills filtern …" value="${esc(prereqQuery)}">
@@ -109,14 +110,14 @@
         <h3>Anforderungen <span class="muted">(${draft.reqs.length})</span></h3>
         <div class="req-edit-list">
           ${draft.reqs.map((r, i) => `<div class="req-edit">
-            <div class="re-head"><span class="muted small">#${i + 1} · ID ${esc(r.k)} · ${r.src != null ? `📄 Lehrstoff Zeile ${esc([].concat(r.src).join(", "))}` : `<span style="color:#a77bff">eigene Anforderung (ohne Quelle)</span>`}</span>
+            <div class="re-head"><span class="muted small">#${i + 1} · ID ${esc(r.k)} · ${ST.srcLabel(r) ? `📄 ${esc(ST.srcLabel(r))}` : `<span style="color:#a77bff">eigene Anforderung (ohne Quelle)</span>`}</span>
               <span><button class="icon-btn small" data-move="${i}|-1" title="Nach oben" ${i === 0 ? "disabled" : ""}>↑</button>
               <button class="icon-btn small" data-move="${i}|1" title="Nach unten" ${i === draft.reqs.length - 1 ? "disabled" : ""}>↓</button>
               <button class="icon-btn small danger" data-delreq="${i}" title="Anforderung entfernen">✕</button></span></div>
             <textarea data-r="${i}|t" rows="2" placeholder="Anforderung">${esc(r.t)}</textarea>
             <div class="f-row four">
               <label class="f">Lj<input type="number" min="1" max="9" data-r="${i}|lj" value="${esc(r.lj)}"></label>
-              <label class="f">Wo<select data-r="${i}|wo">${["Labor", "Team"].map((w) => `<option ${w === r.wo ? "selected" : ""}>${w}</option>`).join("")}</select></label>
+              <label class="f">Wo<select data-r="${i}|wo">${ST.LERNORTE.map((w) => `<option ${w === r.wo ? "selected" : ""}>${w}</option>`).join("")}</select></label>
               <label class="f">Wann<input data-r="${i}|wann" value="${esc(r.wann || "")}" placeholder="z. B. 1. Semester"></label>
               <label class="f">Wer<input data-r="${i}|wer" value="${esc(r.wer || "")}" placeholder="z. B. TT"></label>
             </div>
@@ -221,6 +222,7 @@
     delete node.resText;
     delete node.examText;
     if (!node.requiresAll) delete node.requiresAll;
+    if (!node.elective) delete node.elective;
     const data = ST.clone(ST.treeData);
     data.nodes = data.nodes.map((x) => (x.id === id ? node : x));
     await commitTree(data, "Skill gespeichert");

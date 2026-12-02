@@ -84,7 +84,7 @@
     const out = new Set();
     const walk = (x) => model.byId[x].prereqs.forEach((p) => { if (!out.has(p)) { out.add(p); walk(p); } });
     walk(id);
-    if (model.byId[id].requiresAll) model.nodes.forEach((n) => n.id !== id && out.add(n.id));
+    if (model.byId[id].requiresAll) model.nodes.forEach((n) => n.id !== id && !n.elective && out.add(n.id));
     return out;
   }
   function descendants(model, id) {
