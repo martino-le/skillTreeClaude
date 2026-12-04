@@ -232,9 +232,6 @@
         ? `<button data-act="review">📥 Eingereichte Fragen prüfen ${ST.suggest.pendingCount() ? `<span class="count-badge">${ST.suggest.pendingCount()}</span>` : ""}</button>`
         : `<button data-act="suggest">✍️ Eigene Frage einreichen …</button>`}` : ""}
       <hr>
-      ${isTrainer() ? `<div class="menu-label">Für alle Lehrlinge</div>
-      <label class="menu-check" title="Skills mit Quiz gelten erst nach bestandenem Quiz als gemeistert"><input type="checkbox" data-quizreq ${s.quizRequired ? "checked" : ""}> Quiz zum Meistern erforderlich</label>
-      <hr>` : ""}
       <div class="menu-label">Ansicht</div>
       ${cb("autoCollapse", "Fertige Lehrjahre einklappen", "Vollständig abgeschlossene Lehrjahre automatisch einklappen")}
       <label class="menu-check" title="Sound beim Abhaken und Meistern (gilt für dieses Gerät)"><input type="checkbox" data-sound ${ST.fx.soundOn ? "checked" : ""}> Sound-Effekte</label>
@@ -249,16 +246,6 @@
       ${isTrainer() ? `<button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>` : ""}
       <button data-act="shortcuts">⌨ Tastenkürzel</button>`;
     $$("#menu [data-act]").forEach((b) => b.addEventListener("click", () => { closeMenus(); menuAction(b.dataset.act); }));
-    const qr = $("#menu [data-quizreq]");
-    if (qr) qr.addEventListener("change", async () => {
-      try {
-        const r = await ST.store.setQuizRequired(qr.checked);
-        const before = ST.derive();
-        ST.state.settings.quizRequired = r.quizRequired;
-        ST.afterChange(before);
-        ST.toast("🧠", r.quizRequired ? "Quiz ist jetzt für alle zum Meistern erforderlich" : "Quiz ist jetzt für alle optional");
-      } catch (e) { qr.checked = !qr.checked; ST.toast("⚠️", e.message, "err"); }
-    });
     const snd = $("#menu [data-sound]");
     if (snd) snd.addEventListener("change", () => ST.fx.setSound(snd.checked));
     $$("#menu [data-setting]").forEach((c) => c.addEventListener("change", () => {
@@ -308,7 +295,7 @@
   }
 
   async function resetProgress() {
-    if (!confirm(`Fortschritt von „${ST.state.profile.name}“ zurücksetzen?\n\nGelöscht werden alle Haken, Notizen und bestandenen Quizzes. Prüfungsergebnisse bleiben erhalten.\nDas kann nicht rückgängig gemacht werden.`)) return;
+    if (!confirm(`Fortschritt von „${ST.state.profile.name}“ zurücksetzen?\n\nGelöscht werden alle Haken, Markierungen und Notizen. Prüfungsergebnisse bleiben erhalten.\nDas kann nicht rückgängig gemacht werden.`)) return;
     try {
       await ST.store.flush();
       await ST.store.resetProgress(ST.store.profileId);
@@ -317,7 +304,7 @@
     } catch (e) { ST.toast("⚠️", e.message, "err"); }
   }
 
-  // Import (nur Trainer): ersetzt Haken, Notizen und bestandene Quizzes des angezeigten Profils
+  // Import (nur Trainer): ersetzt Haken, Markierungen und Notizen des angezeigten Profils
   $("#importFile").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
@@ -339,6 +326,7 @@
     const rows = [
       ["← → ↑ ↓", "Zum benachbarten Skill wechseln"],
       ["1 – 9", "Anforderung Nr. 1–9 des offenen Skills ab-/anhaken"],
+      ["Umschalt + 1 – 9", "Anforderung Nr. 1–9 als 👁 angeschaut markieren (gelesen, noch nicht erledigt)"],
       ["Leertaste", "Fokussierte Checkbox umschalten"],
       ["P", "Pfad zum offenen Skill hervorheben"],
       ["/", "Suche fokussieren"],
@@ -450,6 +438,7 @@
       else listNavigate(e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 1);
       return;
     }
+    if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); return ST.panel.toggleSeen(Number(e.code.slice(5)) - 1); }
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); return ST.panel.toggleReq(Number(e.key) - 1); }
     if (e.key === "p" || e.key === "P") {
       if (ST.ui.selected) ST.setPath(ST.ui.pathTo === ST.ui.selected ? null : ST.ui.selected);

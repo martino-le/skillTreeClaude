@@ -1,5 +1,5 @@
 /*
- * Eigene Fragen: Lehrlinge reichen je Skill neue Quiz- oder Prüfungsfragen ein,
+ * Eigene Fragen: Lehrlinge reichen je Skill neue Prüfungsfragen ein,
  * Trainer*innen (Trainer-Konto) prüfen sie, überarbeiten sie bei Bedarf und
  * geben sie frei (→ Frage landet im Skilltree, data/tree.json) oder übernehmen sie nicht.
  * Nur mit Server und Anmeldung verfügbar.
@@ -14,7 +14,7 @@
     accepted: { label: "Freigegeben", icon: "✅" },
     rejected: { label: "Nicht übernommen", icon: "✕" }
   };
-  const KIND = { quiz: "Selbstcheck-Quiz", exam: "Semesterprüfung" };
+  const KIND = { quiz: "Semesterprüfung (leicht)", exam: "Semesterprüfung" };
   const DIFF = { 1: "leicht", 2: "mittel", 3: "schwer" };
   const MAX_OPTS = 6;
 
@@ -62,9 +62,7 @@
     return `<div class="form sg-form">
       ${nodeSelect}
       <div class="f-row">
-        <label class="f">Verwenden für
-          <select data-k="kind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${d.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="f sg-diff" ${d.kind === "exam" ? "" : "hidden"}>Schwierigkeit
+        <label class="f sg-diff">Schwierigkeit
           <select data-k="d">${Object.entries(DIFF).map(([k, l]) => `<option value="${k}" ${Number(d.d) === Number(k) ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div>
       <label class="f">Frage<textarea data-k="q" rows="2" maxlength="500" placeholder="z. B. Was unterscheidet eine Klasse von einem Objekt?">${esc(d.q)}</textarea></label>
@@ -94,8 +92,6 @@
   // Add/Remove-Antwort und Typwechsel verdrahten.
   // sync() übernimmt alle Eingaben in die Entwürfe, redraw() zeichnet neu und liefert den neuen Container.
   function wireFields(root, d, sync, redraw) {
-    const kind = root.querySelector("[data-k=kind]");
-    if (kind) kind.addEventListener("change", () => { root.querySelector(".sg-diff").hidden = kind.value !== "exam"; });
     const add = root.querySelector("[data-addopt]");
     if (add) add.addEventListener("click", () => {
       sync();
@@ -121,14 +117,14 @@
   // ── Lehrling: Frage vorschlagen ──────────────────────
   function openForm(nodeId) {
     if (!S.enabled) return;
-    const d = { _key: "new", nodeId: nodeId || ST.ui.selected || ST.tree.nodes[0].id, kind: "quiz", d: 2, q: "", options: ["", "", ""], answer: -1, comment: "" };
+    const d = { _key: "new", nodeId: nodeId || ST.ui.selected || ST.tree.nodes[0].id, kind: "exam", d: 2, q: "", options: ["", "", ""], answer: -1, comment: "" };
     let dirty = false;
     const m = ST.modal("✍️ Eigene Frage einreichen", "", {
       beforeClose: () => !dirty || confirm("Entwurf verwerfen?")
     });
     const body = m.querySelector(".modal-body");
     const draw = () => {
-      body.innerHTML = `<p class="muted small">Deine Ausbilder*in sieht sich die Frage an. Passt sie, wird sie freigegeben und steht dann allen im Quiz bzw. in der Semesterprüfung dieses Skills zur Verfügung.</p>
+      body.innerHTML = `<p class="muted small">Deine Ausbilder*in sieht sich die Frage an. Passt sie, wird sie freigegeben und steht dann allen in der Semesterprüfung dieses Skills zur Verfügung.</p>
         ${fieldsHtml(d, { withNode: true, withComment: true })}
         <div class="p-actions"><button class="btn primary" data-send>Frage einreichen</button><button class="btn" data-cancel>Abbrechen</button></div>`;
       wireFields(body, d, () => readFields(body, d), () => { draw(); return body; });
@@ -176,7 +172,7 @@
     }
     const own = mine(n.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
     return `<h3>✍️ Eigene Fragen</h3>
-      <p class="muted small">Du kennst eine gute Frage zu diesem Skill? Reich sie ein – nach der Freigabe durch deine Ausbilder*in landet sie im Quiz oder in der Semesterprüfung.</p>
+      <p class="muted small">Du kennst eine gute Frage zu diesem Skill? Reich sie ein – nach der Freigabe durch deine Ausbilder*in landet sie in der Semesterprüfung.</p>
       ${own.length ? `<ul class="sg-mine">${own.map((s) => `<li class="st-${s.status}">
         <span class="chip sg-status ${s.status}">${STATUS[s.status].icon} ${STATUS[s.status].label}</span>
         <div class="sg-mq">${esc(s.q)}<div class="muted small">${KIND[s.kind]} · eingereicht am ${fmtDate(s.createdAt)}${s.decidedAt ? ` · entschieden am ${fmtDate(s.decidedAt)}` : ""}</div>
@@ -251,7 +247,7 @@
         <ul class="sg-answers">${s.options.map((o, i) => `<li class="${i === s.answer ? "right" : ""}">${i === s.answer ? "✓" : "–"} ${esc(o)}</li>`).join("")}</ul>
         <p class="muted small">${STATUS[s.status].label} am ${fmtDateTime(s.decidedAt)}${s.note ? ` · Rückmeldung: „${esc(s.note)}“` : ""}</p>
         <div class="p-actions">
-          ${s.status === "rejected" ? `<button class="btn small" data-reopen>↺ Wieder öffnen</button>` : `<span class="muted small">Ändern oder entfernen im Editor (✏️) unter ${s.kind === "exam" ? "Prüfungsfragen" : "Quiz"}.</span>`}
+          ${s.status === "rejected" ? `<button class="btn small" data-reopen>↺ Wieder öffnen</button>` : `<span class="muted small">Ändern oder entfernen im Editor (✏️) unter ${s.kind === "exam" ? "Prüfungsfragen" : "Leichte Prüfungsfragen"}.</span>`}
           <span class="grow"></span>
           <button class="btn small" data-delete title="Einreichung endgültig löschen">🗑</button>
         </div></article>`;

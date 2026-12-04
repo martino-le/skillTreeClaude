@@ -48,18 +48,17 @@ test("nur Änderungen werden gesendet", () => {
   assert.equal(ST.storeDiff(prev, ST.storeSnapshot(same)), null);
 });
 
-test("Status: alle Skills sind offen, Quiz-Pflicht greift", () => {
+test("Status: alle Skills sind offen, gemeistert mit allen Haken (ohne Quiz)", () => {
   const ST = loadClient();
   ST.buildModel(loadDefaultTree());
   ST.state = ST.normalizeState({ version: 2, checked: {} });
-  const withPrereq = ST.tree.nodes.find((n) => n.prereqs.length && ST.hasQuiz(n));
+  const withPrereq = ST.tree.nodes.find((n) => n.prereqs.length && n.quiz.length);
   assert.ok(ST.canEdit(withPrereq), "keine Sperre durch Voraussetzungen");
   assert.equal(ST.status(withPrereq), "available");
+  ST.state.seen[withPrereq.id] = "2026-01-01";
+  assert.equal(ST.status(withPrereq), "seen");
+  ST.state.checked[withPrereq.reqs[0].id] = "2026-01-01";
+  assert.equal(ST.status(withPrereq), "progress");
   for (const r of withPrereq.reqs) ST.state.checked[r.id] = "2026-01-01";
-  assert.equal(ST.status(withPrereq), "quiz", "Quiz fehlt noch");
-  ST.state.settings.quizRequired = false;
-  assert.equal(ST.status(withPrereq), "done");
-  ST.state.settings.quizRequired = true;
-  ST.state.quiz[withPrereq.id] = { passed: true, at: "2026-01-02" };
-  assert.equal(ST.status(withPrereq), "done");
+  assert.equal(ST.status(withPrereq), "done", "kein Quiz mehr nötig");
 });

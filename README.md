@@ -27,7 +27,7 @@ npm run export    # Fragen aus der Datenbank in content.js / exam-questions.js s
 ```
 
 Die Tests starten den Server mit einer leeren Datenbank in einem temporären Ordner und prüfen u. a.
-Anmeldung und Rechte, dass Lösungen nie an Lehrlinge gehen, die Bewertung von Quiz und Prüfungen,
+Anmeldung und Rechte, dass Lösungen nie an Lehrlinge gehen, die Bewertung der Prüfungen,
 das Speichern einzelner Änderungen, eingereichte Fragen, den Editor und die Übernahme alter JSON-Daten.
 
 ## Anmeldung & Rollen (mit Server)
@@ -56,14 +56,10 @@ Beim Öffnen erscheint eine Anmeldeseite (Name + Passwort, mind. 6 Zeichen). Die
 
 - **Lösungen bleiben am Server.** `content.js`, `exam-questions.js` und `skills.js` werden nicht ausgeliefert;
   Lehrlinge bekommen die Fragen ohne richtige Antwort. Nur Trainer*innen sehen die Lösungen (für den Editor).
-- **Bewertet wird am Server.** Beim Quiz schickt der Browser nur die gewählten Antworten; der Server prüft,
-  ob alle Anforderungen abgehakt sind, wertet aus und speichert ein bestandenes Quiz. Bei Fehlern werden nur
-  die falschen Fragen markiert – die Lösungen gibt es erst, wenn alles stimmt.
 - **Semesterprüfungen** zieht der Server (Fragen ohne Lösungen an den Browser), die Abgabe wird dort bewertet und
   ist nur einmal möglich. Erst danach gibt es die Auswertung mit den richtigen Antworten.
 - **Fortschritt wird in einzelnen Änderungen gespeichert** (abhaken, Notiz, Ansicht). Ein kompletter Stand lässt
   sich nur von Trainer*innen einspielen (Import). Wann etwas abgehakt wurde, bestimmt der Server.
-- Ob ein Quiz zum Meistern nötig ist, stellen Trainer*innen für alle ein (⋯ ▸ Quiz zum Meistern erforderlich).
 
 ## Daten (Ordner `data/`)
 
@@ -74,10 +70,10 @@ Alles liegt in **`data/skilltree.db`** (SQLite, WAL-Modus). Tabellen:
 | `users` | Konten: Name (eindeutig), Rolle, Passwort als gesalzener scrypt-Hash, Ansicht-Einstellungen |
 | `tracks`, `skills`, `skill_prereqs`, `requirements`, `questions` | der Skilltree inkl. Lösungen der Fragen |
 | `checks`, `notes` | abgehakte Anforderungen (mit Zeitpunkt) und Notizen/Nachweis-Links je Konto |
-| `quiz_results`, `quiz_attempts` | bestandene Quizzes und alle Versuche |
+| `quiz_results`, `quiz_attempts` | Ergebnisse des früheren Selbstcheck-Quiz (werden nicht mehr verwendet, bleiben aber erhalten) |
 | `exam_attempts` | Semesterprüfungen (laufend/abgegeben) mit gezogenen Fragen, Antworten und Note |
 | `suggestions` | eingereichte Fragen mit Status (in Prüfung/freigegeben/nicht übernommen) |
-| `meta` | Sitzungsschlüssel, alte Trainer-PIN (Hash), „Quiz erforderlich“, Baum-Titel |
+| `meta` | Sitzungsschlüssel, alte Trainer-PIN (Hash), Baum-Titel |
 
 - **Sicherungen:** beim Start, täglich und vor riskanten Änderungen (Skilltree speichern/zurücksetzen, Import,
   Konto löschen) als `data/backups/db/skilltree-<Zeitpunkt>.db` (die letzten 14). Wiederherstellen: Server
@@ -125,17 +121,23 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
 
 ## Funktionen
 
-- **XP, Level & Ränge** – 10 XP je Anforderung, +50 je Skill, +25 je Quiz; Rang von „Neuling“ bis „LAP-ready“
+- **XP, Level & Ränge** – 10 XP je Anforderung, +50 je Skill; Rang von „Neuling“ bis „LAP-ready“
 - **Erfolge** – z. B. Lehrjahr abgeschlossen, Bereich gemeistert, 5 Skills in 7 Tagen, Serien
 - **Übersicht** (Rang-Widget anklicken): Fortschritt & „Als Nächstes“, Erfolge, Aktivität mit Heatmap und Zeitleiste
 - **Filter** nach Semester (Wann), Lernort (Labor/Team) und Ausbilder*in (Wer)
 - **Notizen & Nachweis-Links** je Anforderung
+- **👁 Angeschaut** – Zwischenstand „gelesen/angeschaut, aber noch nicht erledigt“ für einzelne Anforderungen (Auge-Knopf,
+  Checkbox halb gefüllt, gestrichelter Rahmen). Ganze Skills werden **automatisch** als angeschaut vermerkt, sobald man
+  sie mindestens 4 Sekunden geöffnet hat (nur im eigenen Profil, nicht bei gemeisterten Skills; gestrichelter Ring und 👁
+  im Baum, Status „Angeschaut“). Bringt keine XP, erscheint aber unter „Als Nächstes → Weitermachen“. Abhaken
+  ersetzt die Markierung; im Ausbildungsnachweis steht ◐.
 - **Alle Skills sind von Anfang an offen** – Anforderungen lassen sich in beliebiger Reihenfolge abhaken.
   Voraussetzungen sind nur eine Empfehlung („Baut auf auf“).
 - **Konfetti & Sound** beim Abhaken, Fanfare beim Meistern eines Skills (Sound abschaltbar: ⋯ ▸ Sound-Effekte)
 - **Logo** oben links führt zurück zur Skill-Übersicht (Baum eingepasst, Seitenleisten zu)
 - **Zoom**: Herauszoomen geht nur so weit, bis der Baum die Fensterbreite ausfüllt
-- **Quiz** je Skill (in `content.js` bzw. im Editor); optional als Pflicht zum Meistern
+- **Kein Selbstcheck-Quiz mehr:** Ein Skill ist gemeistert, sobald alle Anforderungen abgehakt sind. Die früheren
+  Quizfragen (`content.js`, im Editor „Leichte Prüfungsfragen“) fließen als leichte Fragen in die Semesterprüfungen ein.
 - **Lernressourcen** je Skill
 - **Semesterprüfungen** (⋯ ▸ Semesterprüfungen oder Taste `E`): je Lehrjahr und Semester; Schwierigkeit
   (leicht/mittel/schwer/gemischt) und Fragenanzahl wählbar. Fragen aus den Skills des Semesters:
@@ -143,14 +145,14 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
   Benotung nach österreichischer Skala, Auswertung mit „Wiederholen“-Liste, Ergebnisse im Profil gespeichert.
   Semester eines Skills = aus „Wann“ der Anforderungen (1. Semester → 1, 2. Semester/Ziel → 2, ohne Angabe → beide)
 - **Eigene Fragen einreichen**: In der Seitenleiste jedes Skills (oder ⋯ ▸ Eigene Frage einreichen) können
-  Lehrlinge Quiz- oder Prüfungsfragen einreichen und sehen dort den Status sowie die Rückmeldung.
+  Lehrlinge Prüfungsfragen einreichen und sehen dort den Status sowie die Rückmeldung.
 - **Eingereichte Fragen prüfen** (nur Trainer*innen, ⋯ ▸ Eingereichte Fragen prüfen): bei Bedarf überarbeiten
-  (Text, Antworten, Quiz/Prüfung, Schwierigkeit) und freigeben oder nicht übernehmen – mit optionaler Rückmeldung.
+  (Text, Antworten, Schwierigkeit) und freigeben oder nicht übernehmen – mit optionaler Rückmeldung.
   Freigegebene Fragen werden in den Skilltree übernommen (in der Datenbank).
-- **Fortschritt zurücksetzen** (Haken, Notizen, Quizzes; Prüfungsergebnisse bleiben) – nicht rückgängig zu machen
+- **Fortschritt zurücksetzen** (Haken, Markierungen, Notizen; Prüfungsergebnisse bleiben) – nicht rückgängig zu machen
 - **Ausbildungsnachweis** – druckbarer Bericht (⋯ ▸ Ausbildungsnachweis), als PDF speicherbar
 - **Trainer-Übersicht** (nur Trainer*innen): alle Lehrlinge im Vergleich; Profil-Menü ▸ Lehrling wählen zeigt dessen Fortschritt
-- **Editor** (nur Trainer*innen, ⋯ ▸ Skilltree bearbeiten): Skills, Anforderungen, Abhängigkeiten, Bereiche, Ressourcen, Quizfragen
+- **Editor** (nur Trainer*innen, ⋯ ▸ Skilltree bearbeiten): Skills, Anforderungen, Abhängigkeiten, Bereiche, Ressourcen, Prüfungsfragen
 - **Pfad hervorheben**, **Lehrjahre einklappen**, **Minimap**, **Listenansicht** (Standard am Handy), **Hell/Dunkel**
 - **Rückgängig/Wiederherstellen** mit Strg+Z / Strg+Y
 - **Migration**: Ändern sich Skill-IDs, hilft `renames` in `skills.js` (`{ "alteId": "neueId" }`) bzw. `aliases` an Skills/Anforderungen. Unbekannte Haken werden aufbewahrt, nicht gelöscht.
@@ -212,14 +214,14 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 
 ## Tastenkürzel
 
-`← → ↑ ↓` Skill wechseln · `1`–`9` Anforderung abhaken · `Leertaste` Checkbox · `P` Pfad · `/` Suche · `L` Liste/Baum · `Strg+Z` rückgängig · `?` Hilfe · `Esc` schließen
+`← → ↑ ↓` Skill wechseln · `1`–`9` Anforderung abhaken · `Umschalt`+`1`–`9` als 👁 angeschaut markieren · `Leertaste` Checkbox · `P` Pfad · `/` Suche · `L` Liste/Baum · `Strg+Z` rückgängig · `?` Hilfe · `Esc` schließen
 
 ## Dateien
 
 | Datei | Inhalt |
 |---|---|
 | `skills.js` | Standard-Skilltree: Bereiche, Skills, Abhängigkeiten, Anforderungen |
-| `content.js` | Lernressourcen und Quizfragen je Skill |
+| `content.js` | Lernressourcen und leichte Prüfungsfragen (frühere Quizfragen) je Skill |
 | `exam-questions.js` | Prüfungsfragen je Skill mit Schwierigkeit (d: 1–3) |
 | `js/exam.js` | Semesterprüfungen (Anzeige; Auswahl und Bewertung am Server) |
 | `js/shared.js` | Gemeinsame Logik für Browser und Server: Semester, Notenskala, Fragenpool |
@@ -227,7 +229,7 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/store.js` | Verbindung zum Server; speichert nur Änderungen |
 | `js/game.js` | XP, Ränge, Erfolge, Übersicht, Heatmap, Zeitleiste |
 | `js/tree.js` | Baum-Layout, Minimap, Zoom, Pfeiltasten |
-| `js/panel.js` | Seitenleiste: Anforderungen, Notizen, Quiz, Ressourcen |
+| `js/panel.js` | Seitenleiste: Anforderungen, Notizen, Ressourcen |
 | `js/list.js` | Listenansicht |
 | `js/editor.js` | Editor |
 | `js/suggest.js` | Eigene Fragen einreichen & prüfen |
@@ -237,7 +239,7 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/dashboard.js` | Trainer-Übersicht |
 | `js/main.js` | Start, Kopfzeile, Menüs, Tastatur |
 | `server.js` | Startet den Server |
-| `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Quiz- und Prüfungsbewertung, Editor, eingereichte Fragen |
+| `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Prüfungsbewertung, Editor, eingereichte Fragen |
 | `server/db.js` | SQLite-Schema, Skilltree lesen/schreiben, Fortschritt, Sicherung, Übernahme alter JSON-Daten |
 | `server/defaults.js` | Lädt den Standard-Skilltree aus skills.js, content.js, exam-questions.js |
 | `tests/` | Automatische Tests (`npm test`) |

@@ -238,7 +238,6 @@ textarea { resize: vertical; width: 100%; }
 .node.elective .orb::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--c) 70%, transparent); pointer-events: none; }
 .chip.elective { border-style: dashed; }
 .node.locked .label { color: var(--muted); }
-.node.quizpending .orb { box-shadow: 0 0 0 2px var(--accent); }
 .node.done .orb { box-shadow: 0 0 0 2px var(--c), 0 0 22px color-mix(in srgb, var(--c) 60%, transparent); }
 .node.done .orb::before { background: color-mix(in srgb, var(--c) 22%, var(--surface)); }
 .node.selected .orb { box-shadow: 0 0 0 3px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -267,7 +266,7 @@ body.panel-open .minimap { right: calc(min(460px, 100vw) + 16px); }
 .mm-band { fill: transparent; stroke: var(--line); stroke-width: 3; }
 .mm-band.odd { fill: color-mix(in srgb, var(--surface-2) 50%, transparent); }
 .mm-node { fill: var(--line); }
-.mm-node.progress, .mm-node.quiz { fill: color-mix(in srgb, var(--c) 55%, var(--line)); }
+.mm-node.progress { fill: color-mix(in srgb, var(--c) 55%, var(--line)); }
 .mm-node.done { fill: var(--c); }
 .mm-node.locked { fill: color-mix(in srgb, var(--line) 60%, transparent); }
 .mm-node.dim { opacity: .2; }
@@ -319,7 +318,6 @@ body.view-list .minimap { display: none; }
 .chip.edit { color: #a77bff; border-color: #a77bff; }
 .chip.state-done { color: var(--ok); }
 .chip.state-locked { color: var(--danger); }
-.chip.state-quiz { color: var(--accent); }
 .linkchip { cursor: pointer; }
 .linkchip:hover { border-color: var(--muted); color: var(--text); }
 .panel h2 { margin: 0 0 4px; font-size: 21px; }
@@ -344,6 +342,24 @@ body.view-list .minimap { display: none; }
 .req input[type=checkbox] { width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--c); cursor: pointer; }
 .req.checked { border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 9%, var(--surface-2)); }
 .req.checked .rt { color: var(--muted); }
+/* „Angeschaut“ (👁): gelesen, aber noch nicht erledigt */
+.req { position: relative; }
+.req.seen { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 6%, var(--surface-2)); }
+.seen-toggle {
+  position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer;
+  font-size: 13px; line-height: 1; opacity: .45; filter: grayscale(1); transition: opacity .15s, filter .15s;
+}
+.req:hover .seen-toggle, .seen-toggle:focus-visible { opacity: .85; }
+.seen-toggle.on { opacity: 1; filter: none; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+.req .when.seen-when { color: var(--accent); }
+.req:has(.seen-toggle) > label { padding-right: 40px; }
+.seen-note { font-size: 12px; color: var(--accent); margin: -2px 0 8px; }
+.p-progress .bar { position: relative; }
+.bar-seen { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--accent) 55%, transparent) 0 4px, transparent 4px 8px); }
+.node.seen .orb { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in srgb, var(--accent) 70%, transparent); }
+.mm-node.seen { fill: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.chip.state-seen { color: var(--accent); }
 .req.disabled label { cursor: not-allowed; opacity: .6; }
 .req .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .req .meta .chip { font-size: 10px; padding: 1px 6px; }

@@ -142,12 +142,13 @@ window.ST = (() => {
     version: 2,
     profile: { name: "" },
     checked: {},
+    seen: {},          // „angeschaut“: Anforderungs- oder Skill-ID → Zeitpunkt (gelesen, aber noch nicht erledigt)
     notes: {},
     quiz: {},
     achievements: {},
     exams: [],
-    settings: { quizRequired: true, autoCollapse: false, collapsed: {} },
-    orphaned: { checked: {}, notes: {}, quiz: {} }
+    settings: { autoCollapse: false, collapsed: {} },
+    orphaned: { checked: {}, seen: {}, notes: {}, quiz: {} }
   });
 
   ST.normalizeState = (raw) => {
@@ -156,6 +157,7 @@ window.ST = (() => {
     const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
     if (raw.profile && typeof raw.profile.name === "string") s.profile.name = raw.profile.name;
     for (const [k, v] of Object.entries(obj(raw.checked))) if (v) s.checked[k] = typeof v === "string" ? v : new Date().toISOString();
+    for (const [k, v] of Object.entries(obj(raw.seen))) if (v && !s.checked[k]) s.seen[k] = typeof v === "string" ? v : new Date().toISOString();
     for (const [k, v] of Object.entries(obj(raw.notes))) {
       const text = typeof v.text === "string" ? v.text : "";
       const links = Array.isArray(v.links) ? v.links.filter((l) => l && ST.safeUrl(l.url)).map((l) => ({ label: String(l.label || ""), url: ST.safeUrl(l.url) })) : [];
@@ -168,13 +170,10 @@ window.ST = (() => {
         .map((e) => ({ id: String(e.id || ST.uid("x")), year: e.year, sem: e.sem, level: String(e.level || "mix"), correct: Number(e.correct) || 0, total: e.total, pct: Number(e.pct) || 0, grade: Number(e.grade) || 5, gen: !!e.gen, at: e.at || new Date().toISOString() }));
     }
     const st = obj(raw.settings);
-    // Fortschritt aus Version 1 (vor Einführung der Quizzes): Quiz optional lassen,
-    // damit bereits gemeisterte Skills nicht nachträglich wieder gesperrt werden.
-    if (!raw.version || raw.version < 2) s.settings.quizRequired = false;
-    for (const key of ["quizRequired", "autoCollapse"]) if (typeof st[key] === "boolean") s.settings[key] = st[key];
+    if (typeof st.autoCollapse === "boolean") s.settings.autoCollapse = st.autoCollapse;
     s.settings.collapsed = { ...obj(st.collapsed) };
     const o = obj(raw.orphaned);
-    s.orphaned = { checked: { ...obj(o.checked) }, notes: { ...obj(o.notes) }, quiz: { ...obj(o.quiz) } };
+    s.orphaned = { checked: { ...obj(o.checked) }, seen: { ...obj(o.seen) }, notes: { ...obj(o.notes) }, quiz: { ...obj(o.quiz) } };
     if (raw.updatedAt) s.updatedAt = raw.updatedAt;
     return s;
   };
@@ -219,6 +218,7 @@ window.ST = (() => {
       s.orphaned[key] = orphan;
     };
     run("checked", resolveReq);
+    run("seen", (id) => (id.includes(".") ? resolveReq(id) : null) || resolveNode(id));
     run("notes", resolveReq);
     run("quiz", resolveNode);
     const orphaned = Object.keys(s.orphaned.checked).length;
@@ -229,9 +229,7 @@ window.ST = (() => {
   const S = () => ST.state;
   ST.doneCount = (n, s = S()) => n.reqs.reduce((a, r) => a + (s.checked[r.id] ? 1 : 0), 0);
   ST.reqsDone = (n, s = S()) => ST.doneCount(n, s) === n.reqs.length;
-  ST.hasQuiz = (n) => n.quiz && n.quiz.length > 0;
-  ST.quizNeeded = (n, s = S()) => ST.hasQuiz(n) && s.settings.quizRequired && !(s.quiz[n.id] && s.quiz[n.id].passed);
-  ST.isDone = (n, s = S()) => ST.reqsDone(n, s) && !ST.quizNeeded(n, s);
+  ST.isDone = (n, s = S()) => ST.reqsDone(n, s);
   // Quellen einer Anforderung: src = Zeile(n) in LehrstoffLehrjahre.docx, lp = ID(s) im Lehrplan-Katalog (lehrplan.js)
   ST.srcRows = (r) => (r.src == null ? [] : [].concat(r.src));
   ST.lpIds = (r) => (r.lp == null ? [] : [].concat(r.lp));
@@ -241,21 +239,24 @@ window.ST = (() => {
   ST.isElective = (n) => !!n.elective;
   ST.prereqsDone = (n, s = S()) => n.prereqs.every((p) => ST.isDone(ST.tree.byId[p], s)) &&
     (!n.requiresAll || ST.tree.nodes.every((o) => o === n || o.elective || ST.isDone(o, s)));
+  // „Angeschaut“ (👁): gelesen bzw. angeschaut, aber noch nicht erledigt – je Anforderung oder für den ganzen Skill
+  ST.isSeen = (id, s = S()) => !!s.seen[id] && !s.checked[id];
+  ST.seenCount = (n, s = S()) => n.reqs.reduce((a, r) => a + (ST.isSeen(r.id, s) ? 1 : 0), 0);
+  ST.nodeSeen = (n, s = S()) => !!s.seen[n.id] || ST.seenCount(n, s) > 0;
   ST.status = (n, s = S()) => {
     if (ST.isDone(n, s)) return "done";
     const c = ST.doneCount(n, s);
-    if (c === n.reqs.length) return "quiz";
-    return c > 0 ? "progress" : "available";
+    if (c > 0) return "progress";
+    return ST.nodeSeen(n, s) ? "seen" : "available";
   };
-  ST.STATUS_TEXT = { done: "Gemeistert", quiz: "Quiz offen", progress: "In Arbeit", available: "Offen" };
+  ST.STATUS_TEXT = { done: "Gemeistert", progress: "In Arbeit", seen: "Angeschaut", available: "Offen" };
   // Alle Skills sind von Anfang an freigeschaltet – Voraussetzungen sind nur eine Empfehlung.
   ST.canEdit = () => true;
-  // Zeitpunkt, an dem ein Skill gemeistert wurde (späteste Anforderung bzw. Quiz)
+  // Zeitpunkt, an dem ein Skill gemeistert wurde (späteste Anforderung)
   ST.completedAt = (n, s = S()) => {
     if (!ST.isDone(n, s)) return null;
     let max = "";
     for (const r of n.reqs) if (s.checked[r.id] > max) max = s.checked[r.id];
-    if (s.quiz[n.id] && s.quiz[n.id].at > max) max = s.quiz[n.id].at;
     return max || null;
   };
   ST.yearDone = (y, s = S()) => ST.tree.nodes.filter((n) => n.year === y && !n.elective).every((n) => ST.isDone(n, s));
@@ -328,10 +329,14 @@ window.ST = (() => {
 
   // ── Änderungen, Undo/Redo ─────────────────────────────
   const undoStack = [], redoStack = [];
-  // Rückgängig betrifft nur, was man selbst ändern kann (Haken, Notizen) – Quiz- und
+  // Rückgängig betrifft nur, was man selbst ändern kann (Haken, Notizen) –
   // Prüfungsergebnisse vergibt der Server und lassen sich nicht zurücknehmen.
-  const snap = () => JSON.stringify({ checked: ST.state.checked, notes: ST.state.notes, achievements: ST.state.achievements });
-  const restore = (j) => Object.assign(ST.state, JSON.parse(j));
+  const snap = () => JSON.stringify({ checked: ST.state.checked, seen: ST.state.seen, notes: ST.state.notes, achievements: ST.state.achievements });
+  const restore = (j) => {
+    const auto = Object.fromEntries(Object.entries(ST.state.seen || {}).filter(([k]) => ST.tree.byId[k]));
+    Object.assign(ST.state, JSON.parse(j));
+    ST.state.seen = { ...ST.state.seen, ...auto };
+  };
 
   ST.mutate = (label, fn) => {
     const before = ST.derive();
@@ -402,11 +407,29 @@ window.ST = (() => {
     ST.mutate(on ? (ids.length > 1 ? `${ids.length} Anforderungen abgehakt` : "Anforderung abgehakt") : (ids.length > 1 ? `${ids.length} Anforderungen zurückgesetzt` : "Haken entfernt"), () => {
       const now = new Date().toISOString();
       for (const id of ids) {
-        if (on) ST.state.checked[id] = ST.state.checked[id] || now;
+        if (on) { ST.state.checked[id] = ST.state.checked[id] || now; delete ST.state.seen[id]; }
         else delete ST.state.checked[id];
       }
     });
     ST.emit("checked", changed, on);
+  };
+
+  // Skill automatisch als angeschaut vermerken (beim Lesen im eigenen Profil) – ohne Undo-Eintrag und ohne Toast
+  ST.markSkillSeen = (id) => {
+    if (!ST.tree.byId[id] || ST.state.seen[id] || ST.isDone(ST.tree.byId[id])) return;
+    ST.state.seen[id] = new Date().toISOString();
+    ST.render();
+    ST.store.save();
+  };
+
+  // „Angeschaut“ setzen/entfernen – ids: Anforderungs-IDs (skill.k); Erledigtes bleibt unberührt
+  ST.setSeen = (ids, on) => {
+    const changed = ids.filter((id) => !ST.state.checked[id] && !!ST.state.seen[id] !== on);
+    if (!changed.length) return;
+    ST.mutate(on ? (changed.length > 1 ? `${changed.length} Anforderungen als angeschaut markiert` : "Als angeschaut markiert") : "Markierung „angeschaut“ entfernt", () => {
+      const now = new Date().toISOString();
+      for (const id of changed) { if (on) ST.state.seen[id] = now; else delete ST.state.seen[id]; }
+    });
   };
 
   return ST;

@@ -6,6 +6,7 @@
  *   users           – Konten: Name (eindeutig), Rolle, Passwort-Hash, persönliche Ansicht-Einstellungen
  *   tracks, skills, skill_prereqs, requirements, questions – der Skilltree (inkl. Lösungen der Fragen)
  *   checks, notes   – Fortschritt je Konto (Anforderung abgehakt, Notizen & Nachweis-Links)
+ *   seen            – „angeschaut“: Anforderung oder ganzer Skill gelesen/angeschaut, aber noch nicht erledigt
  *   quiz_results, quiz_attempts – bestandene Quizzes und alle Versuche (vom Server bewertet)
  *   exam_attempts   – Semesterprüfungen (laufend/abgeschlossen, vom Server bewertet)
  *   suggestions     – eingereichte Fragen
@@ -59,6 +60,10 @@ CREATE INDEX IF NOT EXISTS questions_skill ON questions (skill_id, kind, pos);
 CREATE TABLE IF NOT EXISTS checks (
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   req_id TEXT NOT NULL, checked_at TEXT NOT NULL, PRIMARY KEY (user_id, req_id)
+);
+CREATE TABLE IF NOT EXISTS seen (
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (user_id, item_id)
 );
 CREATE TABLE IF NOT EXISTS notes (
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -216,9 +221,12 @@ function open(dataDir, { log = console.log } = {}) {
       if (!from || !to || from === to) continue;
       if (from.includes(".")) {
         for (const t of ["checks", "notes"]) run(`UPDATE OR IGNORE ${t} SET req_id = ? WHERE req_id = ?`, to, from);
+        run("UPDATE OR IGNORE seen SET item_id = ? WHERE item_id = ?", to, from);
       } else {
         for (const t of ["checks", "notes"]) run(`UPDATE OR IGNORE ${t} SET req_id = ? || substr(req_id, ?) WHERE req_id LIKE ? ESCAPE '\\'`, to, from.length + 1, from.replace(/[\\%_]/g, "\\$&") + ".%");
         run("UPDATE OR IGNORE quiz_results SET skill_id = ? WHERE skill_id = ?", to, from);
+        run("UPDATE OR IGNORE seen SET item_id = ? WHERE item_id = ?", to, from);
+        run(`UPDATE OR IGNORE seen SET item_id = ? || substr(item_id, ?) WHERE item_id LIKE ? ESCAPE '\\'`, to, from.length + 1, from.replace(/[\\%_]/g, "\\$&") + ".%");
       }
     }
   }
@@ -237,8 +245,9 @@ function open(dataDir, { log = console.log } = {}) {
   function getState(userId) {
     const u = users.get(userId);
     if (!u) return null;
-    const checked = {}, notes = {}, quiz = {};
+    const checked = {}, notes = {}, quiz = {}, seen = {};
     for (const r of all("SELECT req_id, checked_at FROM checks WHERE user_id = ?", userId)) checked[r.req_id] = r.checked_at;
+    for (const r of all("SELECT item_id, seen_at FROM seen WHERE user_id = ?", userId)) seen[r.item_id] = r.seen_at;
     for (const r of all("SELECT req_id, text, links, updated_at FROM notes WHERE user_id = ?", userId)) notes[r.req_id] = { text: r.text, links: J(r.links, []), at: r.updated_at };
     for (const r of all("SELECT skill_id, passed_at, score, total FROM quiz_results WHERE user_id = ?", userId)) quiz[r.skill_id] = { passed: true, at: r.passed_at, score: r.score, total: r.total };
     const exams = all("SELECT id, year, sem, level, gen, correct, total, pct, grade, finished_at FROM exam_attempts WHERE user_id = ? AND status = 'done' ORDER BY finished_at", userId)
@@ -247,9 +256,9 @@ function open(dataDir, { log = console.log } = {}) {
     return {
       version: 2,
       profile: { name: u.name },
-      checked, notes, quiz, exams,
+      checked, seen, notes, quiz, exams,
       achievements: {},
-      settings: { quizRequired: !!getMeta("quiz_required", true), autoCollapse: !!s.autoCollapse, collapsed: s.collapsed && typeof s.collapsed === "object" ? s.collapsed : {} },
+      settings: { autoCollapse: !!s.autoCollapse, collapsed: s.collapsed && typeof s.collapsed === "object" ? s.collapsed : {} },
       updatedAt: u.updatedAt
     };
   }

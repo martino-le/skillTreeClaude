@@ -180,15 +180,15 @@
       const st = ST.status(n), c = ST.doneCount(n);
       el.style.setProperty("--p", pct(c, n.reqs.length));
       el.classList.toggle("done", st === "done");
-      el.classList.toggle("quizpending", st === "quiz");
+      el.classList.toggle("seen", st === "seen");
       el.classList.toggle("selected", ui.selected === n.id);
       el.classList.toggle("match", !!q && ST.searchMatch(n, q));
       el.classList.toggle("dim", !ST.nodeShown(n));
       el.classList.toggle("inpath", !!path && path.has(n.id));
       el.classList.toggle("pathtarget", ui.pathTo === n.id);
-      el.querySelector(".count").textContent = `${c}/${n.reqs.length}${st === "quiz" ? " · Quiz" : ""}`;
+      el.querySelector(".count").textContent = `${c}/${n.reqs.length}`;
       let badge = el.querySelector(".lock");
-      const want = st === "quiz" ? "❓" : (ST.hasQuiz(n) && ST.state.quiz[n.id] ? "🧠" : "");
+      const want = st === "seen" ? "👁" : "";
       if (want && !badge) { badge = document.createElement("span"); badge.className = "lock"; el.querySelector(".orb").appendChild(badge); }
       if (badge) { if (want) badge.textContent = want; else badge.remove(); }
       el.title = `${n.title} – ${ST.STATUS_TEXT[st]} (${c}/${n.reqs.length})`;

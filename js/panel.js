@@ -1,6 +1,6 @@
 /*
  * Seitenleiste eines Skills: Anforderungen abhaken, Notizen & Nachweis-Links,
- * Lernressourcen, Quiz, Pfad-Hervorhebung, Voraussetzungen.
+ * Lernressourcen, Pfad-Hervorhebung, Voraussetzungen.
  */
 (() => {
   "use strict";
@@ -10,13 +10,29 @@
   const panel = $("#panel");
   const body = $("#panelBody");
   const openNotes = new Set();   // Anforderungen mit aufgeklapptem Notizbereich
-  let quiz = null;               // laufendes Quiz { nodeId, items, answers, result, practice }
 
   const width = () => (panel.hidden || window.innerWidth < 760 ? 0 : panel.offsetWidth);
+
+  /*
+   * Automatisch „angeschaut“: Wer einen Skill AUTO_SEEN_MS lang geöffnet hat, hat ihn gelesen.
+   * Kurzes Durchklicken oder Durchblättern mit den Pfeiltasten zählt nicht. Nur im eigenen Profil
+   * (Trainer*innen, die ein Lehrlingsprofil ansehen, markieren nichts), nicht im Editor, nicht bei
+   * verstecktem Tab und nicht bei schon gemeisterten Skills.
+   */
+  const AUTO_SEEN_MS = 4000;
+  let seenTimer = null;
+  function scheduleAutoSeen(id) {
+    clearTimeout(seenTimer);
+    seenTimer = setTimeout(() => {
+      const own = ST.user && ST.store.profileId === ST.user.id;
+      if (own && ST.ui.selected === id && !ST.ui.editMode && !document.hidden) ST.markSkillSeen(id);
+    }, AUTO_SEEN_MS);
+  }
 
   function open(id, { scroll = false } = {}) {
     const n = ST.tree.byId[id];
     if (!n) return;
+    if (ST.ui.selected !== id) scheduleAutoSeen(id);
     // Liegt der Skill in einem eingeklappten Lehrjahr → ausklappen
     if (ST.ui.view === "tree" && !ST.treeView.isNodeVisible(id)) {
       ST.state.settings.collapsed[n.year] = false;
@@ -25,7 +41,6 @@
     }
     if (ST.ui.selected !== id) {
       body.scrollTop = 0;
-      if (quiz && quiz.nodeId !== id) quiz = null;
     }
     ST.ui.selected = id;
     panel.hidden = false;
@@ -35,8 +50,8 @@
     ST.treeView.ensureVisible(id, scroll);
   }
   function close() {
+    clearTimeout(seenTimer);
     ST.ui.selected = null;
-    quiz = null;
     panel.hidden = true;
     document.body.classList.remove("panel-open");
     ST.treeView.updateSizer();
@@ -103,54 +118,6 @@
     }).join("");
   }
 
-  function quizBlock(n) {
-    if (!ST.hasQuiz(n)) return "";
-    const res = ST.state.quiz[n.id];
-    const reqsDone = ST.reqsDone(n);
-    const required = ST.state.settings.quizRequired;
-    const foreign = ST.user && ST.store.profileId !== ST.user.id;
-    let inner;
-    if (quiz && quiz.nodeId === n.id) {
-      inner = `<ol class="quiz-q">${quiz.items.map((it, qi) => {
-        const r = quiz.result;
-        return `<li class="${r ? (r[qi] ? "right" : "wrong") : ""}"><div class="qq">${esc(it.q)}</div>
-          ${it.order.map((oi) => `<label class="qopt ${r && quiz.solution && oi === quiz.solution[it.id] ? "correct" : ""}">
-            <input type="radio" name="q${qi}" value="${oi}" data-qi="${qi}" ${quiz.answers[qi] === oi ? "checked" : ""} ${r || quiz.sending ? "disabled" : ""}>
-            <span>${esc(it.options[oi])}</span></label>`).join("")}</li>`;
-      }).join("")}</ol>
-      <div class="p-actions">
-        ${quiz.result
-          ? `${quiz.result.every(Boolean) ? `<span class="ok">✓ Alle richtig!</span>` : `<span class="err">${quiz.result.filter(Boolean).length}/${quiz.items.length} richtig</span> <button class="btn" data-quizstart>Nochmal versuchen</button>`}
-             <button class="btn" data-quizclose>Schließen</button>`
-          : `<button class="btn primary" data-quizcheck ${quiz.sending ? "disabled" : ""}>${quiz.sending ? "Wird ausgewertet …" : "Auswerten"}</button><button class="btn" data-quizclose>Abbrechen</button>`}
-      </div>
-      ${quiz.result && !quiz.solution ? `<p class="muted small">Falsch beantwortete Fragen sind markiert. Die richtigen Antworten siehst du, sobald alle stimmen.</p>` : ""}`;
-    } else if (foreign) {
-      inner = res && res.passed
-        ? `<p class="ok">✓ Bestanden am ${fmtDate(res.at)}</p>`
-        : `<p class="muted small">Noch nicht bestanden. Das Quiz kann nur der Lehrling selbst ablegen.</p>`;
-    } else if (res && res.passed) {
-      inner = `<p class="ok">✓ Bestanden am ${fmtDate(res.at)} <span class="muted">(+${ST.game.QUIZ_XP} XP)</span></p>
-        <button class="btn" data-quizstart="practice">Erneut üben</button>`;
-    } else if (!reqsDone) {
-      inner = `<p class="muted small">Das Quiz (${n.quiz.length} Fragen) wird verfügbar, sobald alle Anforderungen abgehakt sind.${required ? " Erst danach gilt der Skill als gemeistert." : ""}</p>`;
-    } else {
-      inner = `<p class="small">${required ? "Beantworte alle Fragen richtig, um den Skill zu meistern." : "Optional: bringt zusätzliche XP."}</p>
-        <button class="btn primary" data-quizstart>Quiz starten (${n.quiz.length} Fragen)</button>`;
-    }
-    return `<h3>🧠 Selbstcheck-Quiz ${required ? "" : `<span class="muted">(optional)</span>`}</h3><div class="quiz">${inner}</div>`;
-  }
-
-  function startQuiz(n, practice) {
-    const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    quiz = {
-      nodeId: n.id, practice: !!practice || !!(ST.state.quiz[n.id] && ST.state.quiz[n.id].passed),
-      items: n.quiz.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })),
-      answers: {}, result: null
-    };
-    render();
-  }
-
   function render() {
     if (panel.hidden || !ST.ui.selected) return;
     const n = ST.tree.byId[ST.ui.selected];
@@ -194,7 +161,8 @@
       </div>
       <h2>${esc(n.title)}</h2>
       <p class="desc">${esc(n.desc || "")}</p>
-      <div class="p-progress"><div class="bar"><div class="bar-fill" style="width:${pct(c, n.reqs.length)}%"></div></div><b>${c}/${n.reqs.length}</b></div>
+      <div class="p-progress"><div class="bar"><div class="bar-fill" style="width:${pct(c, n.reqs.length)}%"></div><div class="bar-seen" style="left:${pct(c, n.reqs.length)}%;width:${pct(ST.seenCount(n), n.reqs.length)}%"></div></div><b>${c}/${n.reqs.length}</b></div>
+      ${ST.seenCount(n) || ST.isSeen(n.id) ? `<div class="seen-note">👁 ${[ST.isSeen(n.id) && `Skill gelesen am ${fmtDate(ST.state.seen[n.id])}`, ST.seenCount(n) && `${ST.seenCount(n)} Anforderung${ST.seenCount(n) > 1 ? "en" : ""} angeschaut, noch nicht erledigt`].filter(Boolean).join(" · ")}</div>` : ""}
       <div class="p-tools">
         ${n.prereqs.length || n.requiresAll ? `<button class="btn small ${pathOn ? "active" : ""}" data-path title="Alle vorausgehenden Skills hervorheben (P)">🧭 ${pathOn ? "Pfad ausblenden" : "Pfad hervorheben"}</button>` : ""}
       </div>
@@ -205,17 +173,20 @@
       <ul class="reqs">
         ${visible.map((r, i) => {
           const on = !!ST.state.checked[r.id];
+          const seen = ST.isSeen(r.id);
           const meta = [`${r.lj}. Lj`, r.wo, r.wann, r.wer && `Wer: ${r.wer}`].filter(Boolean);
-          return `<li class="req ${on ? "checked" : ""} ${editable ? "" : "disabled"}">
+          return `<li class="req ${on ? "checked" : ""} ${seen ? "seen" : ""} ${editable ? "" : "disabled"}">
             <label>
-              <input type="checkbox" data-req="${r.id}" data-fk="cb-${r.id}" ${on ? "checked" : ""} ${editable ? "" : "disabled"}>
+              <input type="checkbox" data-req="${r.id}" data-fk="cb-${r.id}" ${on ? "checked" : ""} ${seen ? "data-seen" : ""} ${editable ? "" : "disabled"} aria-label="${on ? "Erledigt" : seen ? "Angeschaut, noch nicht erledigt" : "Offen"}">
               <div>
                 <div class="rt">${i < 9 ? `<kbd class="kn">${i + 1}</kbd>` : ""}${esc(r.t)}</div>
                 <div class="meta">${meta.map((m) => `<span class="chip">${esc(m)}</span>`).join("")}${srcChip(r)}</div>
                 ${srcQuote(r)}
                 ${on ? `<div class="when">✓ abgehakt am ${fmtDate(ST.state.checked[r.id])}</div>` : ""}
+                ${seen ? `<div class="when seen-when">👁 angeschaut am ${fmtDate(ST.state.seen[r.id])} – noch nicht erledigt</div>` : ""}
               </div>
             </label>
+            ${editable && !on ? `<button type="button" class="seen-toggle ${seen ? "on" : ""}" data-seen="${r.id}" aria-pressed="${seen}" title="${seen ? "Markierung „angeschaut“ entfernen" : "Als angeschaut markieren – gelesen, aber noch nicht erledigt"}${i < 9 ? ` (Umschalt + ${i + 1})` : ""}">👁</button>` : ""}
             ${noteBlock(r, editable)}
           </li>`;
         }).join("")}
@@ -223,7 +194,6 @@
       ${editable && visible.length ? `<div class="p-actions">
         <button class="btn" data-all="1" ${visible.every((r) => ST.state.checked[r.id]) ? "disabled" : ""}>Alle abhaken</button>
         <button class="btn" data-all="0" ${visible.some((r) => ST.state.checked[r.id]) ? "" : "disabled"}>Zurücksetzen</button></div>` : ""}
-      ${quizBlock(n)}
       ${ST.suggest ? ST.suggest.panelBlock(n) : ""}
       ${n.resources.length ? `<h3>📚 Lernressourcen</h3><ul class="resources">${n.resources.filter((r) => ST.safeUrl(r.url)).map((r) => `<li><a href="${esc(ST.safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a><span class="muted"> · ${esc(new URL(r.url).hostname.replace(/^www\./, ""))}</span></li>`).join("")}</ul>` : ""}
       ${n.requiresAll && missing.length ? `<h3>Noch offen (${missing.length} Skills)</h3><div class="links">${missing.map(linkHtml).join("")}</div>` : ""}
@@ -235,6 +205,11 @@
   function wire(n) {
     body.querySelectorAll("input[data-req]").forEach((cb) =>
       cb.addEventListener("change", () => ST.setChecked([cb.dataset.req], cb.checked)));
+    body.querySelectorAll("[data-seen]").forEach((b) => { if (b.tagName === "INPUT") b.indeterminate = true; });
+    body.querySelectorAll("button[data-seen]").forEach((b) => b.addEventListener("click", (e) => {
+      e.preventDefault();
+      ST.setSeen([b.dataset.seen], !ST.isSeen(b.dataset.seen));
+    }));
     body.querySelectorAll("[data-all]").forEach((b) =>
       b.addEventListener("click", () => ST.setChecked(n.reqs.filter(ST.reqVisible).map((r) => r.id), b.dataset.all === "1")));
     body.querySelectorAll("[data-goto]").forEach((b) =>
@@ -294,36 +269,6 @@
 
     if (ST.suggest) ST.suggest.wirePanel(body, n);
 
-    // Quiz
-    body.querySelectorAll("[data-quizstart]").forEach((b) => b.addEventListener("click", () => startQuiz(n, b.dataset.quizstart === "practice")));
-    body.querySelectorAll("[data-quizclose]").forEach((b) => b.addEventListener("click", () => { quiz = null; render(); }));
-    body.querySelectorAll("input[data-qi]").forEach((r) => r.addEventListener("change", () => { quiz.answers[r.dataset.qi] = Number(r.value); }));
-    const check = body.querySelector("[data-quizcheck]");
-    if (check) check.addEventListener("click", async () => {
-      if (Object.keys(quiz.answers).length < quiz.items.length) return ST.toast("❓", "Bitte alle Fragen beantworten");
-      const cur = quiz;
-      cur.sending = true;
-      render();
-      try {
-        // Bewertet wird am Server – der Browser kennt die Lösungen nicht
-        await ST.store.flush();
-        const r = await ST.store.submitQuiz(n.id, Object.fromEntries(cur.items.map((it, i) => [it.id, cur.answers[i]])));
-        cur.sending = false;
-        cur.result = cur.items.map((it) => !!r.results[it.id]);
-        cur.solution = r.solution;
-        const wasPassed = !!(ST.state.quiz[n.id] && ST.state.quiz[n.id].passed);
-        if (r.passed && r.quiz && !wasPassed) {
-          const before = ST.derive();
-          ST.state.quiz[n.id] = r.quiz;
-          ST.afterChange(before);
-          ST.toast("🧠", `Quiz bestanden: ${n.title}  +${ST.game.QUIZ_XP} XP`, "gold");
-        } else render();
-      } catch (e) {
-        cur.sending = false;
-        render();
-        ST.toast("⚠️", e.message, "err");
-      }
-    });
   }
 
   // n-te sichtbare Anforderung umschalten (Tasten 1–9)
@@ -334,8 +279,16 @@
     if (!r) return;
     ST.setChecked([r.id], !ST.state.checked[r.id]);
   }
+  // n-te sichtbare Anforderung als angeschaut markieren (Umschalt + 1–9)
+  function toggleSeen(i) {
+    const n = ST.tree.byId[ST.ui.selected];
+    if (!n || ST.ui.editMode) return;
+    const r = n.reqs.filter(ST.reqVisible)[i];
+    if (r && !ST.state.checked[r.id]) ST.setSeen([r.id], !ST.isSeen(r.id));
+  }
+
 
   $("#panelClose").addEventListener("click", close);
   ST.on("render", render);
-  ST.panel = { open, close, render, width, toggleReq, resetQuiz: () => { quiz = null; } };
+  ST.panel = { open, close, render, width, toggleReq, toggleSeen };
 })();

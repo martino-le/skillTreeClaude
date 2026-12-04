@@ -17,6 +17,12 @@ async function solutions(s, skillId) {
   return Object.fromEntries(tree.nodes.find((x) => x.id === skillId).quiz.map((q) => [q.id, q.answer]));
 }
 
+test("Quiz-Endpunkt gibt es nicht mehr", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  assert.equal((await s.lehrling.post(`/api/quiz/${SKILL}`, { answers: {} })).status, 404);
+});
+
 test("der Baum für Lehrlinge enthält keine Lösungen, der für Trainer*innen schon", async (t) => {
   const s = await withUsers();
   t.after(() => s.stop());
@@ -26,44 +32,6 @@ test("der Baum für Lehrlinge enthält keine Lösungen, der für Trainer*innen s
   assert.ok(all.every((q) => !("answer" in q) && q.id && q.options.length >= 2));
   const tt = (await s.trainer.get("/api/tree")).data.tree;
   assert.ok(tt.nodes.flatMap((n) => [...n.quiz, ...n.exam]).every((q) => Number.isInteger(q.answer)));
-});
-
-test("Quiz ist erst nach allen Anforderungen möglich", async (t) => {
-  const s = await withUsers();
-  t.after(() => s.stop());
-  const sol = await solutions(s, SKILL);
-  assert.equal((await s.lehrling.post(`/api/quiz/${SKILL}`, { answers: sol })).status, 409);
-});
-
-test("falsche Antworten: Fehler markiert, aber keine Lösung; richtige: bestanden und gespeichert", async (t) => {
-  const s = await withUsers();
-  t.after(() => s.stop());
-  await checkAll(s, SKILL);
-  const sol = await solutions(s, SKILL);
-  const ids = Object.keys(sol);
-  const wrong = Object.fromEntries(ids.map((id, i) => [id, i === 0 ? (sol[id] + 1) % 4 : sol[id]]));
-  const r1 = await s.lehrling.post(`/api/quiz/${SKILL}`, { answers: wrong });
-  assert.equal(r1.status, 200);
-  assert.equal(r1.data.passed, false);
-  assert.equal(r1.data.results[ids[0]], false);
-  assert.equal(r1.data.solution, null, "keine Lösung bei Fehlern");
-  assert.deepEqual((await s.lehrling.get(`/api/progress/${s.lehrlingId}`)).data.quiz, {});
-
-  const r2 = await s.lehrling.post(`/api/quiz/${SKILL}`, { answers: sol });
-  assert.equal(r2.data.passed, true);
-  assert.deepEqual(r2.data.solution, sol);
-  assert.ok((await s.lehrling.get(`/api/progress/${s.lehrlingId}`)).data.quiz[SKILL].passed);
-  const attempts = s.app.store.all("SELECT * FROM quiz_attempts WHERE user_id = ?", s.lehrlingId);
-  assert.equal(attempts.length, 2);
-});
-
-test("unvollständige Antworten werden abgelehnt", async (t) => {
-  const s = await withUsers();
-  t.after(() => s.stop());
-  await checkAll(s, SKILL);
-  const sol = await solutions(s, SKILL);
-  const [first] = Object.keys(sol);
-  assert.equal((await s.lehrling.post(`/api/quiz/${SKILL}`, { answers: { [first]: sol[first] } })).status, 400);
 });
 
 test("Semesterprüfung: Fragen ohne Lösungen, Bewertung am Server, nur einmal abgeben", async (t) => {

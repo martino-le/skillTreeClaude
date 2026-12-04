@@ -160,7 +160,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     need(new Set(options.map((o) => o.toLowerCase())).size === options.length, 400, "Antworten doppelt");
     const answer = Number(b.answer);
     need(Number.isInteger(answer) && answer >= 0 && answer < options.length, 400, "Richtige Antwort fehlt");
-    return { q, options, answer, kind: b.kind === "exam" ? "exam" : "quiz", d: [1, 2, 3].includes(Number(b.d)) ? Number(b.d) : 2 };
+    return { q, options, answer, kind: b.kind === "quiz" ? "quiz" : "exam", d: [1, 2, 3].includes(Number(b.d)) ? Number(b.d) : 2 };
   }
 
   // ── Modell des aktuellen Baums (für Prüfungen) ─────────
@@ -174,7 +174,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
 
     // Anmeldung
     if (p === "/api/session" && m === "GET") {
-      return ok({ user: publicUser(getUser(req)), setup: { trainerExists: users.trainerExists(), pinSet: pinIsSet() }, settings: { quizRequired: !!store.getMeta("quiz_required", true) } });
+      return ok({ user: publicUser(getUser(req)), setup: { trainerExists: users.trainerExists(), pinSet: pinIsSet() } });
     }
     if (p === "/api/login" && m === "POST") {
       guardFails(req);
@@ -220,13 +220,6 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     const user = getUser(req);
     if (!user) throw httpError(401, "Bitte anmelden");
 
-    // Einstellungen für alle (nur Trainer)
-    if (p === "/api/settings" && m === "PUT") {
-      requireTrainer(user);
-      const b = await readBody(req);
-      if (typeof b.quizRequired === "boolean") store.setMeta("quiz_required", b.quizRequired);
-      return ok({ quizRequired: !!store.getMeta("quiz_required", true) });
-    }
 
     // Konten
     if (p === "/api/accounts" && m === "POST") {
@@ -295,9 +288,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       if (m === "GET") return ok(store.getState(target.id));
       if (m === "PATCH") return ok(patchProgress(target, await readBody(req)));
       if (m === "DELETE") {
-        // Zurücksetzen: Haken, Notizen und bestandene Quizzes (Prüfungsergebnisse bleiben)
+        // Zurücksetzen: Haken, Markierungen und Notizen (Prüfungsergebnisse bleiben)
         store.tx(() => {
-          for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
+          for (const t of ["checks", "seen", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
           users.touch(target.id);
         });
         return ok(store.getState(target.id));
@@ -310,11 +303,6 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
     }
 
-    // Quiz (nur für sich selbst; Bewertung am Server)
-    if ((r = p.match(/^\/api\/quiz\/([^/]+)$/)) && m === "POST") {
-      need(NODE_RE.test(r[1]), 400, "Ungültiger Skill");
-      return ok(gradeQuiz(user, r[1], await readBody(req)));
-    }
 
     // Semesterprüfungen
     if (p === "/api/exams" && m === "POST") return ok(startExam(user, await readBody(req)), 201);
@@ -406,15 +394,17 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   }
 
   // ── Fortschritt in einzelnen Änderungen ────────────────
-  // body: { checks: { set: [reqId], unset: [reqId] }, notes: { upsert: { reqId: { text, links } }, remove: [reqId] }, settings: { autoCollapse, collapsed } }
+  // body: { checks: { set: [reqId], unset: [reqId] }, seen: { set: [reqId|skillId], unset: [...] }, notes: { upsert: { reqId: { text, links } }, remove: [reqId] }, settings: { autoCollapse, collapsed } }
   function patchProgress(target, b) {
     const set = Array.isArray(b.checks && b.checks.set) ? b.checks.set : [];
     const unset = Array.isArray(b.checks && b.checks.unset) ? b.checks.unset : [];
     const upsert = b.notes && b.notes.upsert && typeof b.notes.upsert === "object" ? b.notes.upsert : {};
     const remove = Array.isArray(b.notes && b.notes.remove) ? b.notes.remove : [];
-    need(set.length + unset.length + Object.keys(upsert).length + remove.length <= 2000, 413, "Zu viele Änderungen auf einmal");
+    const seenSet = Array.isArray(b.seen && b.seen.set) ? b.seen.set : [];
+    const seenUnset = Array.isArray(b.seen && b.seen.unset) ? b.seen.unset : [];
+    need(set.length + unset.length + Object.keys(upsert).length + remove.length + seenSet.length + seenUnset.length <= 2000, 413, "Zu viele Änderungen auf einmal");
     const t = now();
-    const checked = {};
+    const checked = {}, seen = {};
     store.tx(() => {
       for (const id of set) {
         need(typeof id === "string" && REQ_RE.test(id) && store.reqExists(id), 400, `Unbekannte Anforderung: ${id}`);
@@ -422,6 +412,16 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
         checked[id] = store.get("SELECT checked_at FROM checks WHERE user_id = ? AND req_id = ?", target.id, id).checked_at;
       }
       for (const id of unset) if (typeof id === "string") store.run("DELETE FROM checks WHERE user_id = ? AND req_id = ?", target.id, id);
+      // „Angeschaut“: Anforderung oder Skill gelesen, aber noch nicht erledigt
+      for (const id of seenUnset) if (typeof id === "string") store.run("DELETE FROM seen WHERE user_id = ? AND item_id = ?", target.id, id);
+      for (const id of seenSet) {
+        need(typeof id === "string" && REQ_RE.test(id) && (store.reqExists(id) || store.get("SELECT 1 FROM skills WHERE id = ?", id)), 400, `Unbekannte Anforderung oder unbekannter Skill: ${id}`);
+        if (store.reqExists(id) && store.get("SELECT 1 FROM checks WHERE user_id = ? AND req_id = ?", target.id, id)) continue; // schon erledigt
+        store.run("INSERT OR IGNORE INTO seen (user_id, item_id, seen_at) VALUES (?, ?, ?)", target.id, id, t);
+        seen[id] = store.get("SELECT seen_at FROM seen WHERE user_id = ? AND item_id = ?", target.id, id).seen_at;
+      }
+      // Erledigt schlägt „angeschaut“: abgehakte Anforderungen verlieren die Markierung
+      for (const id of set) store.run("DELETE FROM seen WHERE user_id = ? AND item_id = ?", target.id, id);
       for (const [id, v] of Object.entries(upsert)) {
         need(REQ_RE.test(id), 400, "Ungültige Anforderung");
         const text = str(v && v.text, 20000);
@@ -444,46 +444,20 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
       users.touch(target.id);
     });
-    return { ok: true, checked, savedAt: t };
+    return { ok: true, checked, seen, savedAt: t };
   }
 
   function importProgress(id, raw) {
     need(raw && typeof raw === "object" && raw.checked && typeof raw.checked === "object", 400, "Feld „checked“ fehlt");
     store.backup(path.join(dataDir, "backups", "db"));
     store.tx(() => {
-      for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, id);
+      for (const t of ["checks", "seen", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, id);
       for (const [rid, at] of Object.entries(raw.checked)) if (at && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO checks (user_id, req_id, checked_at) VALUES (?, ?, ?)", id, rid, typeof at === "string" ? at : now());
+      for (const [iid, at] of Object.entries(raw.seen && typeof raw.seen === "object" ? raw.seen : {})) if (at && REQ_RE.test(iid) && !raw.checked[iid]) store.run("INSERT OR IGNORE INTO seen (user_id, item_id, seen_at) VALUES (?, ?, ?)", id, iid, typeof at === "string" ? at : now());
       for (const [rid, v] of Object.entries(raw.notes || {})) if (v && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO notes (user_id, req_id, text, links, updated_at) VALUES (?, ?, ?, ?, ?)", id, rid, str(v.text, 20000), JSON.stringify(Array.isArray(v.links) ? v.links : []), v.at || now());
       for (const [sid, v] of Object.entries(raw.quiz || {})) if (v && v.passed && NODE_RE.test(sid)) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", id, sid, v.at || now(), v.score ?? null, v.total ?? null);
       users.touch(id);
     });
-  }
-
-  // ── Quiz bewerten ──────────────────────────────────────
-  function gradeQuiz(user, skillId, b) {
-    need(store.get("SELECT 1 FROM skills WHERE id = ?", skillId), 404, "Skill nicht gefunden");
-    const qs = store.questionsOf(skillId, "quiz");
-    need(qs.length, 400, "Dieser Skill hat kein Quiz");
-    const checked = store.checkedSet(user.id);
-    need(store.reqsOfSkill(skillId).every((id) => checked.has(id)), 409, "Das Quiz ist erst verfügbar, wenn alle Anforderungen abgehakt sind");
-    const answers = b.answers && typeof b.answers === "object" ? b.answers : {};
-    need(qs.every((q) => Number.isInteger(answers[q.id])), 400, "Bitte alle Fragen beantworten (oder Quiz neu laden – die Fragen wurden geändert)");
-    const results = Object.fromEntries(qs.map((q) => [q.id, answers[q.id] === q.answer]));
-    const correct = Object.values(results).filter(Boolean).length;
-    const passed = correct === qs.length;
-    const t = now();
-    store.tx(() => {
-      store.run("INSERT INTO quiz_attempts (user_id, skill_id, correct, total, passed, at) VALUES (?, ?, ?, ?, ?, ?)", user.id, skillId, correct, qs.length, passed ? 1 : 0, t);
-      if (passed) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", user.id, skillId, t, correct, qs.length);
-      users.touch(user.id);
-    });
-    const res = store.get("SELECT passed_at, score, total FROM quiz_results WHERE user_id = ? AND skill_id = ?", user.id, skillId);
-    return {
-      results, correct, total: qs.length, passed,
-      // Richtige Antworten erst, wenn alles stimmt – sonst ließe sich das Quiz durch Ausprobieren lösen
-      solution: passed ? Object.fromEntries(qs.map((q) => [q.id, q.answer])) : null,
-      quiz: res ? { passed: true, at: res.passed_at, score: res.score, total: res.total } : null
-    };
   }
 
   // ── Semesterprüfungen ──────────────────────────────────

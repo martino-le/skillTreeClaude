@@ -20,7 +20,6 @@
     errors = [];
     document.body.classList.toggle("editing", on);
     $("#editBar").hidden = !on;
-    ST.panel.resetQuiz();
     ST.render();
   }
 
@@ -128,13 +127,14 @@
         <h3>Lernressourcen</h3>
         <textarea data-f="resText" rows="4" placeholder="Titel | https://…   (eine pro Zeile)">${esc(draft.resText)}</textarea>
 
-        <h3>Quiz</h3>
+        <h3>Leichte Prüfungsfragen</h3>
+        <p class="muted small">Fließen als „leicht“ in die Semesterprüfungen ein.</p>
         <textarea data-f="quizText" rows="7" class="mono" placeholder="Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort&#10;&#10;Nächste Frage? …">${esc(draft.quizText)}</textarea>
         <p class="muted small">Format: Frage in eine Zeile, darunter Antworten – <code>*</code> = richtig, <code>-</code> = falsch. Fragen durch eine Leerzeile trennen.</p>
 
         <h3>Prüfungsfragen <span class="muted">(Semesterprüfungen)</span></h3>
         <textarea data-f="examText" rows="7" class="mono" placeholder="[2] Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort">${esc(draft.examText)}</textarea>
-        <p class="muted small">Wie beim Quiz, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer (ohne Angabe: mittel).</p>
+        <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer (ohne Angabe: mittel).</p>
 
         <div class="p-actions sticky-actions">
           <button class="btn primary" data-save>💾 Speichern</button>
@@ -211,7 +211,7 @@
       const dn = T.byId[dep];
       if (dn.year < d.year) errors.push(`„${dn.title}“ (${dn.year}. Lj) baut auf diesem Skill auf – Lehrjahr darf nicht später sein`);
     }
-    const qz = textToQuiz(d.quizText || "", "Quizfrage");
+    const qz = textToQuiz(d.quizText || "", "Leichte Prüfungsfrage");
     const ex = textToQuiz(d.examText || "", "Prüfungsfrage");
     const rs = textToRes(d.resText || "");
     errors.push(...qz.errs, ...ex.errs, ...rs.errs);
@@ -340,7 +340,7 @@
     const body = m.querySelector(".modal-body");
     let p;
     try { p = await ST.store.syncPreview(); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-    const kind = (k) => (k === "exam" ? "Prüfung" : "Quiz");
+    const kind = (k) => (k === "exam" ? "Prüfung" : "Prüfung (leicht)");
     const list = (title, items, note) => items.length ? `<h3>${title} <span class="muted">(${items.length})</span></h3>
       ${note ? `<p class="muted small">${note}</p>` : ""}
       <ul class="sync-list">${items.slice(0, 50).map((x) => `<li><span class="chip">${esc(x.skillTitle)} · ${kind(x.kind)}</span> ${esc(x.q)}${x.reason ? ` <span class="muted small">(${esc(x.reason)})</span>` : ""}</li>`).join("")}

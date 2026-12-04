@@ -7,7 +7,7 @@
   const ST = window.ST;
   const { esc, fmtDate, dayKey } = ST;
 
-  const REQ_XP = 10, SKILL_XP = 50, QUIZ_XP = 25, CAP_XP = 200;
+  const REQ_XP = 10, SKILL_XP = 50, CAP_XP = 200;
   const DAY = 86400000;
 
   const RANKS = [
@@ -23,19 +23,18 @@
   // ── XP & Level ────────────────────────────────────────
   function xpBreakdown(s = ST.state) {
     const T = ST.tree;
-    let reqs = 0, skills = 0, quizzes = 0, cap = 0;
+    let reqs = 0, skills = 0, cap = 0;
     for (const n of T.nodes) {
       reqs += ST.doneCount(n, s) * REQ_XP;
       if (ST.isDone(n, s)) { skills += SKILL_XP; if (n.requiresAll) cap += CAP_XP; }
-      if (ST.hasQuiz(n) && s.quiz[n.id] && s.quiz[n.id].passed) quizzes += QUIZ_XP;
     }
-    return { reqs, skills, quizzes, cap, total: reqs + skills + quizzes + cap };
+    return { reqs, skills, cap, total: reqs + skills + cap };
   }
   const xp = (s) => xpBreakdown(s).total;
   function maxXp() {
     const T = ST.tree;
     return T.totalReqs * REQ_XP + T.nodes.length * SKILL_XP +
-      T.nodes.filter((n) => n.requiresAll).length * CAP_XP + T.nodes.filter(ST.hasQuiz).length * QUIZ_XP;
+      T.nodes.filter((n) => n.requiresAll).length * CAP_XP;
   }
   const levelStart = (L) => 50 * L * (L - 1); // L1: 0, L2: 100, L3: 300, L4: 600 …
   function level(s = ST.state) {
@@ -66,14 +65,13 @@
     const T = ST.tree;
     const checked = Object.values(s.checked).sort();
     const done = T.nodes.map((n) => ({ n, at: ST.completedAt(n, s) })).filter((x) => x.at).sort((a, b) => (a.at < b.at ? -1 : 1));
-    const quizzes = Object.entries(s.quiz).filter(([k, v]) => v.passed && T.byId[k]).map(([, v]) => v.at).sort();
     const notes = Object.values(s.notes).filter((v) => v.text && v.text.trim()).map((v) => v.at).sort();
     const linkEvents = [];
     Object.values(s.notes).forEach((v) => (v.links || []).forEach(() => linkEvents.push(v.at)));
     linkEvents.sort();
     const exams = [...(s.exams || [])].sort((a, b) => (a.at < b.at ? -1 : 1));
-    const days = [...new Set([...checked, ...quizzes, ...exams.map((e) => e.at)].map(dayKey))].sort();
-    return { checked, done, quizzes, notes, links: linkEvents, days, exams };
+    const days = [...new Set([...checked, ...exams.map((e) => e.at)].map(dayKey))].sort();
+    return { checked, done, notes, links: linkEvents, days, exams };
   }
   const nth = (arr, n) => (arr.length >= n ? arr[n - 1] : null);
   function streakReached(days, len) {
@@ -106,8 +104,6 @@
       },
       { id: "streak_3", icon: "📅", title: "Dranbleiben", desc: "An 3 Tagen in Folge Fortschritt gemacht", check: (c) => streakReached(c.days, 3) },
       { id: "streak_7", icon: "🗓️", title: "Wochenserie", desc: "An 7 Tagen in Folge Fortschritt gemacht", check: (c) => streakReached(c.days, 7) },
-      { id: "quiz_1", icon: "❓", title: "Quiz-Debüt", desc: "Das erste Quiz bestanden", check: (c) => nth(c.quizzes, 1) },
-      { id: "quiz_10", icon: "🎓", title: "Quiz-Profi", desc: "10 Quizzes bestanden", check: (c) => nth(c.quizzes, 10) },
       { id: "notes_5", icon: "📝", title: "Protokollant*in", desc: "5 Anforderungen mit Notizen dokumentiert", check: (c) => nth(c.notes, 5) },
       { id: "links_5", icon: "🔗", title: "Beweisführung", desc: "5 Nachweis-Links hinterlegt", check: (c) => nth(c.links, 5) },
       { id: "exam_first", icon: "📝", title: "Erste Prüfung bestanden", desc: "Eine Semesterprüfung mindestens mit „Genügend“ bestanden", check: (c) => { const e = c.exams.find((x) => x.grade <= 4); return e ? e.at : null; } },
@@ -168,7 +164,6 @@
       const r = T.reqById[id];
       if (r) ev.push({ at, type: "req", icon: "✓", text: r.t, node: r.nodeId });
     }
-    for (const [id, v] of Object.entries(s.quiz)) if (T.byId[id] && v.passed) ev.push({ at: v.at, type: "quiz", icon: "🧠", text: `Quiz bestanden: ${T.byId[id].title}`, node: id });
     for (const n of T.nodes) {
       const at = ST.completedAt(n, s);
       if (at) ev.push({ at, type: "skill", icon: "🏆", text: `Skill gemeistert: ${n.title}`, node: n.id });
@@ -178,13 +173,12 @@
     }
     const defs = Object.fromEntries(definitions().map((d) => [d.id, d]));
     for (const [id, at] of Object.entries(s.achievements)) if (defs[id]) ev.push({ at, type: "ach", icon: defs[id].icon, text: `Erfolg: ${defs[id].title}` });
-    const order = { req: 0, quiz: 1, exam: 2, skill: 2, ach: 3 };
+    const order = { req: 0, exam: 2, skill: 2, ach: 3 };
     return ev.sort((a, b) => (a.at === b.at ? order[b.type] - order[a.type] : a.at < b.at ? 1 : -1));
   }
   function dayCounts(s = ST.state) {
     const m = {};
     for (const at of Object.values(s.checked)) m[dayKey(at)] = (m[dayKey(at)] || 0) + 1;
-    for (const v of Object.values(s.quiz)) if (v.passed) m[dayKey(v.at)] = (m[dayKey(v.at)] || 0) + 1;
     for (const e of s.exams || []) m[dayKey(e.at)] = (m[dayKey(e.at)] || 0) + 1;
     return m;
   }
@@ -210,7 +204,7 @@
     const T = ST.tree;
     const order = Object.fromEntries(T.tracks.map((t, i) => [t.id, i]));
     const sort = (a, b) => a.year - b.year || order[a.track] - order[b.track];
-    const cont = T.nodes.filter((n) => ["progress", "quiz"].includes(ST.status(n, s))).sort(sort);
+    const cont = T.nodes.filter((n) => ["progress", "seen"].includes(ST.status(n, s))).sort(sort);
     const ready = T.nodes.filter((n) => ST.status(n, s) === "available").sort(sort);
     return { cont, ready };
   }
@@ -244,7 +238,7 @@
     const st = ST.status(n);
     return `<button class="nx-item" data-goto="${n.id}" style="--c:${t.color}">
       <span class="mini-ring" style="--p:${ST.pct(c, n.reqs.length)}"></span>
-      <span class="nx-main"><b>${esc(n.title)}</b><small>${esc(t.name)} · ${n.year}. Lj · ${c}/${n.reqs.length}${st === "quiz" ? " · Quiz offen" : ""}</small></span></button>`;
+      <span class="nx-main"><b>${esc(n.title)}</b><small>${esc(t.name)} · ${n.year}. Lj · ${c}/${n.reqs.length}${st === "seen" ? " · 👁 angeschaut" : ""}</small></span></button>`;
   }
 
   function renderOverview() {
@@ -290,7 +284,6 @@
       <div class="xp-grid">
         <div><b>${b.reqs}</b><small>Anforderungen (${REQ_XP} XP)</small></div>
         <div><b>${b.skills}</b><small>Skills (+${SKILL_XP} XP)</small></div>
-        <div><b>${b.quizzes}</b><small>Quizzes (+${QUIZ_XP} XP)</small></div>
         <div><b>${Object.keys(ST.state.achievements).length}</b><small>Erfolge</small></div>
       </div>
       ${examBlock()}
@@ -379,7 +372,7 @@
   ST.on("render", () => { renderWidget(); renderOverview(); });
 
   ST.game = {
-    REQ_XP, SKILL_XP, QUIZ_XP, CAP_XP, RANKS,
+    REQ_XP, SKILL_XP, CAP_XP, RANKS,
     xp, xpBreakdown, maxXp, level, rank, nextRank,
     definitions, evaluateAchievements, activity, dayCounts, streaks, nextUp,
     openOverview, closeOverview, renderOverview,
