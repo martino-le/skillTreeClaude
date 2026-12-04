@@ -7,7 +7,8 @@
  *   tracks, skills, skill_prereqs, requirements, questions – der Skilltree (inkl. Lösungen der Fragen)
  *   checks, notes   – Fortschritt je Konto (Anforderung abgehakt, Notizen & Nachweis-Links)
  *   seen            – „angeschaut“: Anforderung oder ganzer Skill gelesen/angeschaut, aber noch nicht erledigt
- *   practice        – Übungsmodus: je Konto und Frage, wie oft richtig/falsch und wie zuletzt (nicht benotet)
+ *   practice        – Übungsmodus: je Konto und Frage, wie oft richtig/falsch, wie zuletzt und in welchem
+ *                     Lernblock (box 1–5; richtig → ein Block weiter, falsch → zurück in Block 1, Block 5 = fertig)
  *   practiced       – „🎯 Geübt“: Skill, dessen Übungsfragen einmal alle richtig beantwortet waren (bleibt dauerhaft)
  *   quiz_results, quiz_attempts – bestandene Quizzes und alle Versuche (vom Server bewertet)
  *   exam_attempts   – Semesterprüfungen (laufend/abgeschlossen, vom Server bewertet)
@@ -70,7 +71,8 @@ CREATE TABLE IF NOT EXISTS seen (
 CREATE TABLE IF NOT EXISTS practice (
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   question_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0,
-  last_ok INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, PRIMARY KEY (user_id, question_id)
+  last_ok INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, box INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (user_id, question_id)
 );
 CREATE TABLE IF NOT EXISTS practiced (
   user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -119,6 +121,10 @@ function open(dataDir, { log = console.log } = {}) {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
+  // Ältere Datenbanken: Spalte „box“ (Lernblock) nachrüsten – zuletzt richtige Fragen starten in Block 2
+  if (!db.prepare("PRAGMA table_info(practice)").all().some((c) => c.name === "box")) {
+    db.exec("ALTER TABLE practice ADD COLUMN box INTEGER NOT NULL DEFAULT 1; UPDATE practice SET box = 2 WHERE last_ok = 1;");
+  }
 
   // Vorbereitete Abfragen werden zwischengespeichert
   const cache = new Map();
@@ -261,7 +267,7 @@ function open(dataDir, { log = console.log } = {}) {
     for (const r of all("SELECT req_id, checked_at FROM checks WHERE user_id = ?", userId)) checked[r.req_id] = r.checked_at;
     for (const r of all("SELECT item_id, seen_at FROM seen WHERE user_id = ?", userId)) seen[r.item_id] = r.seen_at;
     for (const r of all("SELECT skill_id, practiced_at FROM practiced WHERE user_id = ?", userId)) practiced[r.skill_id] = r.practiced_at;
-    for (const r of all("SELECT question_id, n, ok, last_ok, last_at FROM practice WHERE user_id = ?", userId)) practice[r.question_id] = { n: r.n, ok: r.ok, lastOk: !!r.last_ok, at: r.last_at };
+    for (const r of all("SELECT question_id, n, ok, last_ok, last_at, box FROM practice WHERE user_id = ?", userId)) practice[r.question_id] = { n: r.n, ok: r.ok, lastOk: !!r.last_ok, at: r.last_at, box: r.box };
     for (const r of all("SELECT req_id, text, links, updated_at FROM notes WHERE user_id = ?", userId)) notes[r.req_id] = { text: r.text, links: J(r.links, []), at: r.updated_at };
     for (const r of all("SELECT skill_id, passed_at, score, total FROM quiz_results WHERE user_id = ?", userId)) quiz[r.skill_id] = { passed: true, at: r.passed_at, score: r.score, total: r.total };
     const exams = all("SELECT id, year, sem, level, gen, correct, total, pct, grade, finished_at FROM exam_attempts WHERE user_id = ? AND status = 'done' ORDER BY finished_at", userId)

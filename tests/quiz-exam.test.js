@@ -141,3 +141,47 @@ test("Semesterprüfung „Sehr schwer“ (Stufe 4) lässt sich starten und abgeb
   assert.equal(r.status, 200);
   assert.equal(r.data.rec.level, "4");
 });
+
+test("Lernblöcke: richtig → ein Block weiter bis Block 5 (fertig), falsch → zurück in Block 1", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const tt = (await s.trainer.get("/api/tree")).data.tree;
+  const [q] = tt.nodes.find((n) => n.id === "i_net1").exam;
+  const right = () => s.lehrling.post("/api/practice/check", { id: q.id, answer: q.answer });
+  const wrong = () => s.lehrling.post("/api/practice/check", { id: q.id, answer: (q.answer + 1) % q.options.length });
+  // Neue Frage liegt in Block 1; falsch bleibt sie dort
+  let r = await wrong();
+  assert.deepEqual([r.data.fromBox, r.data.box, r.data.finished], [1, 1, false]);
+  // Viermal richtig: 1 → 2 → 3 → 4 → 5, erst der letzte Schritt meldet „fertig“
+  for (const to of [2, 3, 4, 5]) {
+    r = await right();
+    assert.deepEqual([r.data.fromBox, r.data.box], [to - 1, to]);
+    assert.equal(r.data.finished, to === 5);
+    assert.equal(r.data.stats.box, to);
+  }
+  // In Block 5 bleibt sie bei richtiger Antwort, ohne erneut „fertig“ zu melden
+  r = await right();
+  assert.deepEqual([r.data.fromBox, r.data.box, r.data.finished], [5, 5, false]);
+  const url = `/api/progress/${s.lehrlingId}`;
+  assert.equal((await s.lehrling.get(url)).data.practice[q.id].box, 5);
+  // Falsch → zurück in Block 1
+  r = await wrong();
+  assert.deepEqual([r.data.fromBox, r.data.box], [5, 1]);
+  assert.equal((await s.lehrling.get(url)).data.practice[q.id].box, 1);
+});
+
+test("Lernblöcke: ältere Datenbank bekommt die Spalte nachgerüstet", () => {
+  const { DatabaseSync } = require("node:sqlite");
+  const fs = require("fs"), os = require("os"), path = require("path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skilltree-box-"));
+  const old = new DatabaseSync(path.join(dir, "skilltree.db"));
+  old.exec(`CREATE TABLE practice (user_id TEXT NOT NULL, question_id TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0,
+    ok INTEGER NOT NULL DEFAULT 0, last_ok INTEGER NOT NULL DEFAULT 0, last_at TEXT NOT NULL, PRIMARY KEY (user_id, question_id));
+    INSERT INTO practice VALUES ('u', 'a', 2, 1, 1, 't'), ('u', 'b', 1, 0, 0, 't');`);
+  old.close();
+  const store = require("../server/db").open(dir, { log: () => {} });
+  try {
+    const rows = store.all("SELECT question_id, box FROM practice ORDER BY question_id");
+    assert.deepEqual(rows.map((x) => [x.question_id, x.box]), [["a", 2], ["b", 1]], "zuletzt richtig → Block 2, sonst Block 1");
+  } finally { store.close(); }
+});

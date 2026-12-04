@@ -123,7 +123,9 @@
     if (!ST.practice || !ST.practiceCount(n) || (ST.user && ST.store.profileId !== ST.user.id)) return "";
     const s = ST.practiceStats(n);
     return `<h3>🎯 Üben</h3><div class="pr-block">
-      <span class="small">${ST.isPracticed(n) ? `<b class="ok">🎯 Geübt</b> seit ${fmtDate(ST.practicedAt(n))} · ${s.right}/${s.total} zuletzt richtig` : `${s.total} Prüfungsfrage${s.total === 1 ? "" : "n"} · ${s.tried ? `${s.right}/${s.total} zuletzt richtig` : "noch nicht geübt"}`}</span>
+      <span class="small">${ST.isPracticed(n) ? `<b class="ok">🎯 Geübt</b> seit ${fmtDate(ST.practicedAt(n))} · ${s.right}/${s.total} zuletzt richtig` : `${s.total} Prüfungsfrage${s.total === 1 ? "" : "n"} · ${s.tried ? `${s.right}/${s.total} zuletzt richtig` : "noch nicht geübt"}`}
+        · <b>${s.finished}/${s.total}</b> fertig</span>
+      ${ST.practiceBoxBar(n)}
       <button class="btn small primary" data-practice>▶ Fragen üben</button></div>`;
   }
 
@@ -280,7 +282,7 @@
 
     if (ST.suggest) ST.suggest.wirePanel(body, n);
     const pr = body.querySelector("[data-practice]");
-    if (pr) pr.addEventListener("click", () => ST.practice.open({ scope: "skill", skill: n.id, start: true }));
+    if (pr) pr.addEventListener("click", () => ST.practice.open({ scope: "skill", skill: n.id, box: "open", start: ST.practiceStats(n).finished < ST.practiceCount(n) }));
 
   }
 

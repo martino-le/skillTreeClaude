@@ -139,7 +139,13 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
 - **🎯 Üben** (⋯ ▸ Üben, Taste `U`, Knopf im Skill oder „Erst üben“ in den Semesterprüfungen): Prüfungsfragen eines
   Skills, eines Semesters oder die eigenen Fehlerfragen – ohne Note und ohne XP. Nach jeder Antwort prüft der Server
   und zeigt sofort die richtige Lösung; je Frage merkt er sich, wie oft sie richtig/falsch beantwortet wurde
-  (Tabelle `practice`, Endpunkt `POST /api/practice/check`). Noch nie geübte und zuletzt falsche Fragen kommen zuerst.
+  (Tabelle `practice`, Endpunkt `POST /api/practice/check`).
+  **Lernblöcke 1–5:** Jede Frage startet in Block 1. Richtig beantwortet wandert sie einen Block weiter, falsch
+  beantwortet zurück in Block 1. In **Block 5 gilt sie als fertig** (🏁). Im Übungsfenster lässt sich zusätzlich nach
+  **Schwierigkeit** filtern (Alle oder eine bzw. mehrere Stufen Leicht/Mittel/Schwer/Sehr schwer). Man wählt „Alle offenen“
+  (Block 1–4, Standard) oder gezielt einen Block – auch Block 5, um fertige Fragen zu wiederholen. Fragen aus
+  niedrigeren Blöcken kommen zuerst. Die Seitenleiste zeigt je Skill, wie viele Fragen in welchem Block liegen.
+  Der Server speichert den Block (Spalte `box`; ältere Datenbanken werden nachgerüstet, zuletzt richtige Fragen starten in Block 2).
   Sind alle Übungsfragen eines Skills richtig beantwortet, bekommt er die Markierung **🎯 Geübt** (Abzeichen im
   Baum, Chip in der Seitenleiste, Hinweis in Liste und Ausbildungsnachweis). Der Server vermerkt den Zeitpunkt
   (Tabelle `practiced`); die Markierung **bleibt dauerhaft**, auch wenn später eine Frage falsch beantwortet wird.

@@ -467,6 +467,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   // Der Browser kennt die Fragen ohne Lösungen. Hier wird eine Antwort geprüft und die richtige
   // sofort zurückgegeben – zum Lernen, ohne Note, ohne XP. Pro Frage wird mitgezählt, damit sich
   // falsch beantwortete Fragen gezielt wiederholen lassen.
+  // Lernblöcke: jede Frage startet in Block 1. Richtig → ein Block weiter (höchstens 5),
+  // falsch → zurück in Block 1. Block 5 heißt „fertig“.
+  const BOXES = 5;
   function checkPractice(user, b) {
     const id = typeof b.id === "string" ? b.id : "";
     need(id && id.length <= 80, 400, "Frage fehlt");
@@ -476,10 +479,14 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     need(Number.isInteger(answer) && answer >= 0 && answer < q.options.length, 400, "Ungültige Antwort");
     const correct = answer === q.answer;
     const t = now();
-    store.run(`INSERT INTO practice (user_id, question_id, n, ok, last_ok, last_at) VALUES (?, ?, 1, ?, ?, ?)
-               ON CONFLICT (user_id, question_id) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, last_ok = excluded.last_ok, last_at = excluded.last_at`,
-      user.id, id, correct ? 1 : 0, correct ? 1 : 0, t);
-    const s = store.get("SELECT n, ok, last_ok, last_at FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
+    const prev = store.get("SELECT box FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
+    const fromBox = prev ? prev.box : 1;
+    const box = correct ? Math.min(BOXES, fromBox + 1) : 1;
+    store.run(`INSERT INTO practice (user_id, question_id, n, ok, last_ok, last_at, box) VALUES (?, ?, 1, ?, ?, ?, ?)
+               ON CONFLICT (user_id, question_id) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, last_ok = excluded.last_ok,
+               last_at = excluded.last_at, box = excluded.box`,
+      user.id, id, correct ? 1 : 0, correct ? 1 : 0, t, box);
+    const s = store.get("SELECT n, ok, last_ok, last_at, box FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
     // „🎯 Geübt“: sind jetzt alle Fragen des Skills zuletzt richtig, einmalig vermerken – danach bleibt die Markierung
     let practiced = store.get("SELECT practiced_at FROM practiced WHERE user_id = ? AND skill_id = ?", user.id, q.skill);
     let newlyPracticed = false;
@@ -494,7 +501,8 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
     }
     return {
-      correct, answer: q.answer, stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at },
+      correct, answer: q.answer, stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at, box: s.box },
+      fromBox, box: s.box, finished: s.box === BOXES && fromBox < BOXES,
       skill: q.skill, practiced: practiced ? practiced.practiced_at : null, newlyPracticed
     };
   }

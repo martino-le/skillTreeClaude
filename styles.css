@@ -678,3 +678,23 @@ body.auth-mode > :not(#auth):not(#toasts):not(script) { display: none !important
 
 .sync-list { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .sync-list .chip { margin-right: 4px; }
+
+/* Lernblöcke 1–5 im Übungsmodus: Farbe von rot (Block 1) bis grün (Block 5 = fertig) */
+.b1 { --bx: var(--danger); }
+.b2 { --bx: #ff9f43; }
+.b3 { --bx: var(--accent); }
+.b4 { --bx: var(--link); }
+.b5 { --bx: var(--ok); }
+.pr-box { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: var(--bx);
+  border: 1px solid var(--bx); background: color-mix(in srgb, var(--bx) 10%, transparent); }
+.fchip.pr-boxchip.on { border-color: var(--bx, var(--accent)); }
+.fchip.pr-boxchip[class*=" b"]::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--bx); margin-right: 6px; vertical-align: middle; }
+.pr-boxes { display: inline-flex; gap: 4px; vertical-align: middle; }
+.pr-boxn { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border-radius: 6px;
+  color: var(--bx); border: 1px solid color-mix(in srgb, var(--bx) 60%, transparent); }
+.pr-boxn b { color: var(--text); }
+.pr-boxn.empty { opacity: .4; }
+.pr-move { display: block; margin-top: 4px; font-weight: 600; }
+.pr-summary { margin: 12px 0 4px; }
+.fchip .ex-diff { margin-left: 0; letter-spacing: 1px; font-size: 10px; }
