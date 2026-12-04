@@ -107,6 +107,7 @@
       <label class="f-check"><input type="checkbox" data-gen ${cfg.gen ? "checked" : ""}> Lehrplanfragen einbeziehen <span class="muted">(automatisch aus den Skills erzeugt, z. B. „Zu welchem Skill gehört die Anforderung …?“)</span></label>
 
       <div class="p-actions"><button class="btn primary" data-start ${n && !starting ? "" : "disabled"}>▶ Prüfung starten · ${n} Frage${n === 1 ? "" : "n"} · ${LEVELS[cfg.level]}</button>
+        ${ST.practice && fachQuestions(sem.nodes).length ? `<button class="btn" data-practicesem title="Fachfragen dieses Semesters ohne Note üben – Lösung nach jeder Frage">🎯 Erst üben</button>` : ""}
         ${n < (cfg.count === "all" ? avail : cfg.count) ? `<span class="muted small">Nur ${avail} Fragen verfügbar.</span>` : ""}</div>
 
       ${history.length ? `<h3>Bisherige Prüfungen</h3>
@@ -235,6 +236,7 @@
     const gen = body.querySelector("[data-gen]");
     if (gen) gen.addEventListener("change", () => { cfg.gen = gen.checked; saveCfg(); draw(); });
     on("[data-start]", start);
+    on("[data-practicesem]", () => { modal.close(true); ST.practice.open({ scope: "sem", sem: cfg.key }); });
     on("[data-opt]", (b) => { run.answers[run.i] = Number(b.dataset.opt); draw(); });
     on("[data-goto]", (b) => { run.i = Number(b.dataset.goto); draw(); });
     on("[data-prev]", () => { run.i = Math.max(0, run.i - 1); draw(); });

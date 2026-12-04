@@ -28,7 +28,7 @@
           const t = T.trackById[n.track], st = ST.status(n), c = ST.doneCount(n);
           return `<button class="lv-node ${st} ${ST.ui.selected === n.id ? "selected" : ""}" data-id="${n.id}" style="--c:${t.color}">
             <span class="mini-ring" style="--p:${pct(c, n.reqs.length)}">${st === "done" ? "✓" : ""}</span>
-            <span class="lv-main"><b>${esc(n.title)}</b><small>${esc(t.name)} · ${ST.STATUS_TEXT[st]} · ${c}/${n.reqs.length}</small></span>
+            <span class="lv-main"><b>${esc(n.title)}</b><small>${esc(t.name)} · ${ST.STATUS_TEXT[st]} · ${c}/${n.reqs.length}${ST.isPracticed && ST.isPracticed(n) ? " · 🎯 geübt" : ""}</small></span>
             <span class="lv-arrow">›</span></button>`;
         }).join("") : `<p class="muted small lv-empty">Keine Skills für die aktuelle Suche/Filter.</p>`}</div>`}
       </section>`;

@@ -118,6 +118,15 @@
     }).join("");
   }
 
+  // Üben: Prüfungsfragen dieses Skills ohne Note (nur im eigenen Profil)
+  function practiceBlock(n) {
+    if (!ST.practice || !ST.practiceCount(n) || (ST.user && ST.store.profileId !== ST.user.id)) return "";
+    const s = ST.practiceStats(n);
+    return `<h3>🎯 Üben</h3><div class="pr-block">
+      <span class="small">${ST.isPracticed(n) ? `<b class="ok">🎯 Geübt</b> seit ${fmtDate(ST.practicedAt(n))} · ${s.right}/${s.total} zuletzt richtig` : `${s.total} Prüfungsfrage${s.total === 1 ? "" : "n"} · ${s.tried ? `${s.right}/${s.total} zuletzt richtig` : "noch nicht geübt"}`}</span>
+      <button class="btn small primary" data-practice>▶ Fragen üben</button></div>`;
+  }
+
   function render() {
     if (panel.hidden || !ST.ui.selected) return;
     const n = ST.tree.byId[ST.ui.selected];
@@ -156,6 +165,7 @@
       <div class="p-chips">
         <span class="chip track" style="background:${t.color}">${esc(t.name)}</span>
         <span class="chip">${n.year}. Lehrjahr</span>
+        ${ST.isPracticed && ST.isPracticed(n) ? `<span class="chip practiced" title="Alle Übungsfragen dieses Skills wurden richtig beantwortet (am ${fmtDate(ST.practicedAt(n))})">🎯 Geübt</span>` : ""}
         ${n.elective ? `<span class="chip elective" title="Freigegenstand bzw. unverbindliche Übung – zählt nicht für „Bereit für die LAP“">Wahlfach</span>` : ""}
         <span class="chip state-${st}">${ST.STATUS_TEXT[st]}</span>
       </div>
@@ -194,6 +204,7 @@
       ${editable && visible.length ? `<div class="p-actions">
         <button class="btn" data-all="1" ${visible.every((r) => ST.state.checked[r.id]) ? "disabled" : ""}>Alle abhaken</button>
         <button class="btn" data-all="0" ${visible.some((r) => ST.state.checked[r.id]) ? "" : "disabled"}>Zurücksetzen</button></div>` : ""}
+      ${practiceBlock(n)}
       ${ST.suggest ? ST.suggest.panelBlock(n) : ""}
       ${n.resources.length ? `<h3>📚 Lernressourcen</h3><ul class="resources">${n.resources.filter((r) => ST.safeUrl(r.url)).map((r) => `<li><a href="${esc(ST.safeUrl(r.url))}" target="_blank" rel="noopener noreferrer">${esc(r.title || r.url)}</a><span class="muted"> · ${esc(new URL(r.url).hostname.replace(/^www\./, ""))}</span></li>`).join("")}</ul>` : ""}
       ${n.requiresAll && missing.length ? `<h3>Noch offen (${missing.length} Skills)</h3><div class="links">${missing.map(linkHtml).join("")}</div>` : ""}
@@ -268,6 +279,8 @@
     }));
 
     if (ST.suggest) ST.suggest.wirePanel(body, n);
+    const pr = body.querySelector("[data-practice]");
+    if (pr) pr.addEventListener("click", () => ST.practice.open({ scope: "skill", skill: n.id, start: true }));
 
   }
 

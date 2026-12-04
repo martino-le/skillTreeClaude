@@ -143,6 +143,8 @@ window.ST = (() => {
     profile: { name: "" },
     checked: {},
     seen: {},          // „angeschaut“: Anforderungs- oder Skill-ID → Zeitpunkt (gelesen, aber noch nicht erledigt)
+    practice: {},      // Übungsmodus: Frage-ID → { n, ok, lastOk, at } (schreibt nur der Server)
+    practiced: {},     // „🎯 Geübt“: Skill-ID → Zeitpunkt (dauerhaft; schreibt nur der Server)
     notes: {},
     quiz: {},
     achievements: {},
@@ -158,6 +160,8 @@ window.ST = (() => {
     if (raw.profile && typeof raw.profile.name === "string") s.profile.name = raw.profile.name;
     for (const [k, v] of Object.entries(obj(raw.checked))) if (v) s.checked[k] = typeof v === "string" ? v : new Date().toISOString();
     for (const [k, v] of Object.entries(obj(raw.seen))) if (v && !s.checked[k]) s.seen[k] = typeof v === "string" ? v : new Date().toISOString();
+    for (const [k, v] of Object.entries(obj(raw.practiced))) if (typeof v === "string" && v) s.practiced[k] = v;
+    for (const [k, v] of Object.entries(obj(raw.practice))) if (v && Number.isInteger(v.n)) s.practice[k] = { n: v.n, ok: Number(v.ok) || 0, lastOk: !!v.lastOk, at: v.at || "" };
     for (const [k, v] of Object.entries(obj(raw.notes))) {
       const text = typeof v.text === "string" ? v.text : "";
       const links = Array.isArray(v.links) ? v.links.filter((l) => l && ST.safeUrl(l.url)).map((l) => ({ label: String(l.label || ""), url: ST.safeUrl(l.url) })) : [];

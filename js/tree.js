@@ -191,7 +191,12 @@
       const want = st === "seen" ? "👁" : "";
       if (want && !badge) { badge = document.createElement("span"); badge.className = "lock"; el.querySelector(".orb").appendChild(badge); }
       if (badge) { if (want) badge.textContent = want; else badge.remove(); }
-      el.title = `${n.title} – ${ST.STATUS_TEXT[st]} (${c}/${n.reqs.length})`;
+      const practiced = !!(ST.isPracticed && ST.isPracticed(n));
+      el.classList.toggle("practiced", practiced);
+      let pb = el.querySelector(".pr-badge");
+      if (practiced && !pb) { pb = document.createElement("span"); pb.className = "pr-badge"; pb.textContent = "🎯"; el.querySelector(".orb").appendChild(pb); }
+      if (!practiced && pb) pb.remove();
+      el.title = `${n.title} – ${ST.STATUS_TEXT[st]} (${c}/${n.reqs.length})${practiced ? " · 🎯 geübt" : ""}`;
     }
     edgesEl.querySelectorAll(".edge").forEach((e) => {
       e.classList.toggle("done", ST.isDone(T.byId[e.dataset.from]));

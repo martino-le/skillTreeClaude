@@ -136,6 +136,14 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
 - **Konfetti & Sound** beim Abhaken, Fanfare beim Meistern eines Skills (Sound abschaltbar: ⋯ ▸ Sound-Effekte)
 - **Logo** oben links führt zurück zur Skill-Übersicht (Baum eingepasst, Seitenleisten zu)
 - **Zoom**: Herauszoomen geht nur so weit, bis der Baum die Fensterbreite ausfüllt
+- **🎯 Üben** (⋯ ▸ Üben, Taste `U`, Knopf im Skill oder „Erst üben“ in den Semesterprüfungen): Prüfungsfragen eines
+  Skills, eines Semesters oder die eigenen Fehlerfragen – ohne Note und ohne XP. Nach jeder Antwort prüft der Server
+  und zeigt sofort die richtige Lösung; je Frage merkt er sich, wie oft sie richtig/falsch beantwortet wurde
+  (Tabelle `practice`, Endpunkt `POST /api/practice/check`). Noch nie geübte und zuletzt falsche Fragen kommen zuerst.
+  Sind alle Übungsfragen eines Skills richtig beantwortet, bekommt er die Markierung **🎯 Geübt** (Abzeichen im
+  Baum, Chip in der Seitenleiste, Hinweis in Liste und Ausbildungsnachweis). Der Server vermerkt den Zeitpunkt
+  (Tabelle `practiced`); die Markierung **bleibt dauerhaft**, auch wenn später eine Frage falsch beantwortet wird.
+  Sie ist unabhängig von „Gemeistert“ – dafür zählen weiterhin die Anforderungen.
 - **Kein Selbstcheck-Quiz mehr:** Ein Skill ist gemeistert, sobald alle Anforderungen abgehakt sind. Die früheren
   Quizfragen (`content.js`, im Editor „Leichte Prüfungsfragen“) fließen als leichte Fragen in die Semesterprüfungen ein.
 - **Lernressourcen** je Skill
@@ -214,7 +222,7 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 
 ## Tastenkürzel
 
-`← → ↑ ↓` Skill wechseln · `1`–`9` Anforderung abhaken · `Umschalt`+`1`–`9` als 👁 angeschaut markieren · `Leertaste` Checkbox · `P` Pfad · `/` Suche · `L` Liste/Baum · `Strg+Z` rückgängig · `?` Hilfe · `Esc` schließen
+`← → ↑ ↓` Skill wechseln · `1`–`9` Anforderung abhaken · `Umschalt`+`1`–`9` als 👁 angeschaut markieren · `Leertaste` Checkbox · `P` Pfad · `/` Suche · `L` Liste/Baum · `U` Üben · `Strg+Z` rückgängig · `?` Hilfe · `Esc` schließen
 
 ## Dateien
 

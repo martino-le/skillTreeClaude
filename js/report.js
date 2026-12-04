@@ -42,7 +42,7 @@
             <td>${note && note.text ? `<div class="note">${esc(note.text)}</div>` : ""}${links}</td></tr>`;
         }).join("");
         return `<section class="skill ${c ? "" : "empty"}">
-          <h3>${esc(n.title)} <span class="st">${at ? `✔ gemeistert am ${fmtDate(at)}` : `${c} / ${n.reqs.length}`}</span></h3>
+          <h3>${esc(n.title)} <span class="st">${at ? `✔ gemeistert am ${fmtDate(at)}` : `${c} / ${n.reqs.length}`}${ST.isPracticed && ST.isPracticed(n, s) ? ` · 🎯 geübt am ${fmtDate(ST.practicedAt(n, s))}` : ""}</span></h3>
           <div class="track">${esc(T.trackById[n.track].name)}</div>
           <table class="reqs"><thead><tr><th></th><th>Anforderung</th><th>Abgehakt</th><th>Notiz / Nachweis</th></tr></thead><tbody>${rows}</tbody></table>
         </section>`;

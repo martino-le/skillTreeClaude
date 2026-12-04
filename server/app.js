@@ -288,9 +288,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       if (m === "GET") return ok(store.getState(target.id));
       if (m === "PATCH") return ok(patchProgress(target, await readBody(req)));
       if (m === "DELETE") {
-        // Zurücksetzen: Haken, Markierungen und Notizen (Prüfungsergebnisse bleiben)
+        // Zurücksetzen: Haken, Markierungen, Notizen und Übungsstatistik (Prüfungsergebnisse bleiben)
         store.tx(() => {
-          for (const t of ["checks", "seen", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
+          for (const t of ["checks", "seen", "notes", "practice", "practiced", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
           users.touch(target.id);
         });
         return ok(store.getState(target.id));
@@ -303,6 +303,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
     }
 
+
+    // Übungsmodus: eine Antwort prüfen (nur für sich selbst, nicht benotet)
+    if (p === "/api/practice/check" && m === "POST") return ok(checkPractice(user, await readBody(req)));
 
     // Semesterprüfungen
     if (p === "/api/exams" && m === "POST") return ok(startExam(user, await readBody(req)), 201);
@@ -458,6 +461,42 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       for (const [sid, v] of Object.entries(raw.quiz || {})) if (v && v.passed && NODE_RE.test(sid)) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", id, sid, v.at || now(), v.score ?? null, v.total ?? null);
       users.touch(id);
     });
+  }
+
+  // ── Übungsmodus ────────────────────────────────────────
+  // Der Browser kennt die Fragen ohne Lösungen. Hier wird eine Antwort geprüft und die richtige
+  // sofort zurückgegeben – zum Lernen, ohne Note, ohne XP. Pro Frage wird mitgezählt, damit sich
+  // falsch beantwortete Fragen gezielt wiederholen lassen.
+  function checkPractice(user, b) {
+    const id = typeof b.id === "string" ? b.id : "";
+    need(id && id.length <= 80, 400, "Frage fehlt");
+    const q = store.questionById(id);
+    need(q, 404, "Diese Frage gibt es nicht (mehr)");
+    const answer = Number(b.answer);
+    need(Number.isInteger(answer) && answer >= 0 && answer < q.options.length, 400, "Ungültige Antwort");
+    const correct = answer === q.answer;
+    const t = now();
+    store.run(`INSERT INTO practice (user_id, question_id, n, ok, last_ok, last_at) VALUES (?, ?, 1, ?, ?, ?)
+               ON CONFLICT (user_id, question_id) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, last_ok = excluded.last_ok, last_at = excluded.last_at`,
+      user.id, id, correct ? 1 : 0, correct ? 1 : 0, t);
+    const s = store.get("SELECT n, ok, last_ok, last_at FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
+    // „🎯 Geübt“: sind jetzt alle Fragen des Skills zuletzt richtig, einmalig vermerken – danach bleibt die Markierung
+    let practiced = store.get("SELECT practiced_at FROM practiced WHERE user_id = ? AND skill_id = ?", user.id, q.skill);
+    let newlyPracticed = false;
+    if (!practiced && correct) {
+      const c = store.get(`SELECT COUNT(*) AS total, SUM(CASE WHEN p.last_ok = 1 THEN 1 ELSE 0 END) AS ok
+                           FROM questions q LEFT JOIN practice p ON p.question_id = q.id AND p.user_id = ?
+                           WHERE q.skill_id = ?`, user.id, q.skill);
+      if (c.total > 0 && c.ok === c.total) {
+        store.run("INSERT OR IGNORE INTO practiced (user_id, skill_id, practiced_at) VALUES (?, ?, ?)", user.id, q.skill, t);
+        practiced = { practiced_at: t };
+        newlyPracticed = true;
+      }
+    }
+    return {
+      correct, answer: q.answer, stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at },
+      skill: q.skill, practiced: practiced ? practiced.practiced_at : null, newlyPracticed
+    };
   }
 
   // ── Semesterprüfungen ──────────────────────────────────

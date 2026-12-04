@@ -223,6 +223,7 @@
       <div class="menu-label">Fortschritt</div>
       <button data-act="overview">🏅 Übersicht, Erfolge & Aktivität</button>
       <button data-act="exam">📝 Semesterprüfungen <kbd>E</kbd></button>
+      <button data-act="practice">🎯 Üben <kbd>U</kbd></button>
       <button data-act="report">📄 Ausbildungsnachweis (Drucken/PDF)</button>
       <button data-act="reportHtml">⬇ Ausbildungsnachweis als HTML</button>
       ${isTrainer() ? `<button data-act="dashboard">👥 Trainer-Übersicht</button>` : ""}
@@ -262,6 +263,7 @@
     switch (a) {
       case "overview": return ST.game.openOverview("progress");
       case "exam": return ST.exam.open();
+      case "practice": return ST.practice.open();
       case "report": return ST.report.open();
       case "reportHtml": return ST.report.download();
       case "dashboard": return isTrainer() && ST.dashboard.open();
@@ -334,6 +336,7 @@
       ["Strg + Mausrad", "Zoomen"],
       ["L", "Zwischen Baum- und Listenansicht wechseln"],
       ["E", "Semesterprüfungen öffnen (in der Prüfung: 1–4 Antwort, Enter weiter)"],
+      ["U", "Üben: Prüfungsfragen ohne Note, Lösung nach jeder Frage"],
       ["Esc", "Pfad / Seitenleiste / Dialog schließen"],
       ["?", "Diese Hilfe"]
     ];
@@ -448,6 +451,7 @@
     if (e.key === "?") return shortcuts();
     if (e.key === "l" || e.key === "L") return setView(ST.ui.view === "tree" ? "list" : "tree");
     if (e.key === "e" || e.key === "E") return ST.exam.open();
+    if (e.key === "u" || e.key === "U") return ST.practice.open();
   });
 
   function listNavigate(d) {

@@ -7,8 +7,8 @@ const path = require("path");
 const vm = require("vm");
 const { loadDefaultTree } = require("../server/defaults");
 
-// core.js + shared.js + store.js in einer Sandbox laden
-function loadClient() {
+// core.js + shared.js + store.js (und optional weitere Dateien) in einer Sandbox laden
+function loadClient(extra = []) {
   const store = {};
   const ctx = {
     window: {}, console, location: { protocol: "http:" }, fetch: async () => { throw new Error("kein Netz"); },
@@ -17,7 +17,7 @@ function loadClient() {
   };
   ctx.self = ctx.window;
   vm.createContext(ctx);
-  for (const f of ["js/shared.js", "js/core.js", "js/store.js"]) {
+  for (const f of ["js/shared.js", "js/core.js", "js/store.js", ...extra]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", f), "utf8"), ctx, { filename: f });
     if (f === "js/shared.js") ctx.window.STShared = ctx.window.STShared || ctx.STShared;
   }
@@ -61,4 +61,19 @@ test("Status: alle Skills sind offen, gemeistert mit allen Haken (ohne Quiz)", (
   assert.equal(ST.status(withPrereq), "progress");
   for (const r of withPrereq.reqs) ST.state.checked[r.id] = "2026-01-01";
   assert.equal(ST.status(withPrereq), "done", "kein Quiz mehr nötig");
+});
+
+test("🎯 Geübt kommt vom Server und ist unabhängig von „Gemeistert“", () => {
+  const ST = loadClient(["js/practice.js"]);
+  ST.buildModel(loadDefaultTree());
+  ST.state = ST.normalizeState({ version: 2, checked: {}, practiced: { i_net1: "2026-12-04T08:00:00.000Z" } });
+  const n = ST.tree.byId.i_net1;
+  assert.equal(ST.isPracticed(n), true);
+  assert.equal(ST.practicedAt(n), "2026-12-04T08:00:00.000Z");
+  assert.equal(ST.isDone(n), false, "Geübt ist nicht Gemeistert");
+  // Auch eine später falsche Antwort ändert nichts
+  const q = ST.practice.questionsOf(n)[0];
+  ST.state.practice[q.id] = { n: 3, ok: 2, lastOk: false };
+  assert.equal(ST.isPracticed(n), true, "Markierung bleibt");
+  assert.equal(ST.isPracticed(ST.tree.byId.a_lang), false);
 });

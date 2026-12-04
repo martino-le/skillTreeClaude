@@ -71,3 +71,60 @@ test("ungültige Prüfungsanfragen", async (t) => {
   assert.equal((await s.lehrling.post("/api/exams", { year: 9, sem: 1 })).status, 400);
   assert.equal((await s.lehrling.post("/api/exams/xgibtsnicht/submit", { answers: {} })).status, 404);
 });
+
+test("Üben: Antwort wird sofort geprüft, Lösung zurück, Statistik je Frage, keine Prüfung gespeichert", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const tt = (await s.trainer.get("/api/tree")).data.tree;
+  const q = tt.nodes.find((n) => n.id === "i_net1").exam[0];
+  const wrong = (q.answer + 1) % q.options.length;
+  let r = await s.lehrling.post("/api/practice/check", { id: q.id, answer: wrong });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.correct, false);
+  assert.equal(r.data.answer, q.answer, "richtige Antwort kommt sofort");
+  assert.deepEqual([r.data.stats.n, r.data.stats.ok, r.data.stats.lastOk], [1, 0, false]);
+  r = await s.lehrling.post("/api/practice/check", { id: q.id, answer: q.answer });
+  assert.equal(r.data.correct, true);
+  assert.deepEqual([r.data.stats.n, r.data.stats.ok, r.data.stats.lastOk], [2, 1, true]);
+  const url = `/api/progress/${s.lehrlingId}`;
+  let st = (await s.lehrling.get(url)).data;
+  assert.equal(st.practice[q.id].n, 2);
+  assert.deepEqual(st.exams, [], "Üben erzeugt keine Prüfung");
+  // Ungültiges wird abgelehnt
+  assert.equal((await s.lehrling.post("/api/practice/check", { id: "gibt.es.nicht", answer: 0 })).status, 404);
+  assert.equal((await s.lehrling.post("/api/practice/check", { id: q.id, answer: 99 })).status, 400);
+  // Zurücksetzen löscht auch die Übungsstatistik
+  await s.lehrling.del(url);
+  st = (await s.lehrling.get(url)).data;
+  assert.deepEqual(st.practice, {});
+});
+
+test("🎯 Geübt: wird vermerkt, sobald alle Übungsfragen eines Skills richtig sind, und bleibt danach", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const tt = (await s.trainer.get("/api/tree")).data.tree;
+  const n = tt.nodes.find((x) => x.id === "i_net1");
+  const qs = [...n.quiz, ...n.exam];
+  const check = (q, answer) => s.lehrling.post("/api/practice/check", { id: q.id, answer });
+  // Alle bis auf die letzte richtig → noch nicht geübt
+  for (const q of qs.slice(0, -1)) {
+    const r = await check(q, q.answer);
+    assert.equal(r.data.newlyPracticed, false);
+    assert.equal(r.data.practiced, null);
+  }
+  const last = qs[qs.length - 1];
+  assert.equal((await check(last, (last.answer + 1) % last.options.length)).data.practiced, null, "falsch → noch nicht geübt");
+  const r = await check(last, last.answer);
+  assert.equal(r.data.newlyPracticed, true, "jetzt alle richtig");
+  assert.ok(r.data.practiced);
+  // Spätere Fehler nehmen die Markierung nicht weg
+  const again = await check(qs[0], (qs[0].answer + 1) % qs[0].options.length);
+  assert.equal(again.data.correct, false);
+  assert.equal(again.data.practiced, r.data.practiced);
+  assert.equal(again.data.newlyPracticed, false);
+  const url = `/api/progress/${s.lehrlingId}`;
+  assert.equal((await s.lehrling.get(url)).data.practiced.i_net1, r.data.practiced);
+  // Nur Zurücksetzen löscht sie
+  await s.lehrling.del(url);
+  assert.deepEqual((await s.lehrling.get(url)).data.practiced, {});
+});

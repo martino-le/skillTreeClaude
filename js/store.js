@@ -118,6 +118,8 @@
     resetProgress(id) { return req("DELETE", "api/progress/" + encodeURIComponent(id)); },
     importProgress(id, raw) { return req("PUT", "api/progress/" + encodeURIComponent(id), raw); },
 
+    // ── Üben (eine Antwort prüfen, Lösung sofort) ──
+    practiceCheck(id, answer) { return req("POST", "api/practice/check", { id, answer }); },
     // ── Prüfungen (Bewertung am Server) ──
     startExam(cfg) { return req("POST", "api/exams", cfg); },
     submitExam(id, answers) { return req("POST", "api/exams/" + encodeURIComponent(id) + "/submit", { answers }); },
