@@ -37,7 +37,7 @@ test("der Baum für Lehrlinge enthält keine Lösungen, der für Trainer*innen s
 test("Semesterprüfung: Fragen ohne Lösungen, Bewertung am Server, nur einmal abgeben", async (t) => {
   const s = await withUsers();
   t.after(() => s.stop());
-  const start = await s.lehrling.post("/api/exams", { year: 1, sem: 1, level: "mix", count: 10, gen: true });
+  const start = await s.lehrling.post("/api/exams", { year: 1, sem: 1, level: "mix", count: 10 });
   assert.equal(start.status, 201);
   assert.equal(start.data.questions.length, 10);
   assert.ok(start.data.questions.every((q) => !("answer" in q)));

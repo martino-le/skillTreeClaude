@@ -503,11 +503,10 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   function startExam(user, b) {
     const year = Number(b.year), sem = Number(b.sem);
     const level = ["1", "2", "3", "mix"].includes(String(b.level)) ? String(b.level) : "2";
-    const gen = !!b.gen;
     const model = Shared.buildModel(store.readTree());
     const semester = Shared.semesters(model).find((s) => s.year === year && s.sem === sem);
     need(semester, 400, "Unbekanntes Semester");
-    const pool = Shared.examPool(model, semester, level, gen);
+    const pool = Shared.examPool(model, semester, level);
     const count = b.count === "all" ? pool.length : Math.max(1, Math.min(Number(b.count) || 10, pool.length, 100));
     need(pool.length, 400, "Für diese Auswahl gibt es keine Fragen");
     const questions = Shared.pickQuestions(pool, count).map((q) => ({ q: q.q, options: q.options, answer: q.answer, d: q.d, node: q.node, kind: q.kind }));
@@ -516,9 +515,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       // Alte, nie abgegebene Prüfungen aufräumen
       store.run("DELETE FROM exam_attempts WHERE user_id = ? AND status = 'running' AND started_at < ?", user.id, new Date(Date.now() - EXAM_TTL_MS).toISOString());
       store.run("INSERT INTO exam_attempts (id, user_id, year, sem, level, gen, status, questions, started_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)",
-        id, user.id, year, sem, level, gen ? 1 : 0, JSON.stringify(questions), now());
+        id, user.id, year, sem, level, 0, JSON.stringify(questions), now());
     });
-    return { id, year, sem, level, gen, questions: questions.map(({ answer, ...q }) => q) };
+    return { id, year, sem, level, questions: questions.map(({ answer, ...q }) => q) };
   }
 
   function submitExam(user, id, b) {

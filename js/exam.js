@@ -1,9 +1,7 @@
 /*
  * Semesterprüfungen: pro Lehrjahr und Semester eine Prüfung mit wählbarer
- * Schwierigkeit und Fragenanzahl. Fragen stammen aus den Skills des Semesters:
- *   - Fachfragen: Quiz- und Prüfungsfragen der Skills (content.js, exam-questions.js)
- *   - Lehrplanfragen: automatisch aus den Skill-Elementen erzeugt
- *     (Anforderung ↔ Skill, Voraussetzungen, Abhängigkeiten)
+ * Schwierigkeit und Fragenanzahl. Die Fragen sind die Prüfungsfragen der Skills
+ * des Semesters (content.js als „leicht“, exam-questions.js).
  * Fragen auswählen und bewerten macht der Server (die Lösungen kennt nur er);
  * der Browser zählt nur die verfügbaren Fragen und zeigt die Prüfung an.
  */
@@ -29,12 +27,13 @@
   const semesters = () => SH.semesters(ST.tree);
   const semByKey = (k) => semesters().find((s) => s.key === k);
   const fachQuestions = (nodes) => SH.fachQuestions(nodes, { requireAnswer: false });
-  const pool = (sem, level, gen) => SH.examPool(ST.tree, sem, level, gen, { requireAnswer: false });
-  const counts = (sem, gen) => SH.examCounts(ST.tree, sem, gen, { requireAnswer: false });
+  const pool = (sem, level) => SH.examPool(ST.tree, sem, level, { requireAnswer: false });
+  const counts = (sem) => SH.examCounts(ST.tree, sem, { requireAnswer: false });
 
   // ── Zustand ───────────────────────────────────────────
   let modal = null, view = "setup", run = null, last = null;
-  const cfg = Object.assign({ key: null, level: "2", count: 10, gen: true }, ST.lsGet("st-exam-cfg", {}));
+  const cfg = Object.assign({ key: null, level: "2", count: 10 }, ST.lsGet("st-exam-cfg", {}));
+  delete cfg.gen; // frühere Option „Lehrplanfragen einbeziehen“
   const saveCfg = () => ST.lsSet("st-exam-cfg", cfg);
 
   const semDone = (sem) => {
@@ -78,7 +77,7 @@
   function setupView() {
     const sems = semesters();
     const sem = semByKey(cfg.key);
-    const c = counts(sem, cfg.gen);
+    const c = counts(sem);
     const avail = c[cfg.level];
     const n = cfg.count === "all" ? avail : Math.min(cfg.count, avail);
     const history = [...ST.state.exams].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 12);
@@ -104,7 +103,6 @@
       <div class="fchips">${COUNTS.map((k) => `<button class="fchip ${cfg.count === k ? "on" : ""}" data-count="${k}" ${k > avail ? "disabled" : ""}>${k}</button>`).join("")}
         <button class="fchip ${cfg.count === "all" ? "on" : ""}" data-count="all">Alle (${avail})</button>
         <label class="ex-custom">eigene: <input type="number" min="1" max="${avail}" value="${n}" data-countinput></label></div>
-      <label class="f-check"><input type="checkbox" data-gen ${cfg.gen ? "checked" : ""}> Lehrplanfragen einbeziehen <span class="muted">(automatisch aus den Skills erzeugt, z. B. „Zu welchem Skill gehört die Anforderung …?“)</span></label>
 
       <div class="p-actions"><button class="btn primary" data-start ${n && !starting ? "" : "disabled"}>▶ Prüfung starten · ${n} Frage${n === 1 ? "" : "n"} · ${LEVELS[cfg.level]}</button>
         ${ST.practice && fachQuestions(sem.nodes).length ? `<button class="btn" data-practicesem title="Fachfragen dieses Semesters ohne Note üben – Lösung nach jeder Frage">🎯 Erst üben</button>` : ""}
@@ -129,8 +127,7 @@
       <div class="ex-dots">${run.questions.map((_, k) => `<button class="ex-dot ${k === run.i ? "cur" : ""} ${run.answers[k] != null ? "ans" : ""}" data-goto="${k}" title="Frage ${k + 1}">${k + 1}</button>`).join("")}</div>
       <div class="ex-card" tabindex="-1">
         <div class="ex-meta">
-          <span class="chip">${q.kind === "fach" ? "Fachfrage" : "Lehrplanfrage"}</span>
-          ${q.kind === "fach" ? `<span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>` : ""}
+          <span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>
           <span class="ex-diff" title="Schwierigkeit">${"●".repeat(q.d)}${"○".repeat(3 - q.d)}</span>
         </div>
         <div class="ex-q">${esc(q.q)}</div>
@@ -148,14 +145,14 @@
   let starting = false;
   async function start() {
     const sem = semByKey(cfg.key);
-    const avail = counts(sem, cfg.gen)[cfg.level];
+    const avail = counts(sem)[cfg.level];
     const n = cfg.count === "all" ? avail : Math.min(cfg.count, avail);
     if (!n || starting) return;
     starting = true;
     draw();
     try {
-      const r = await ST.store.startExam({ year: sem.year, sem: sem.sem, level: cfg.level, count: n, gen: cfg.gen });
-      run = { id: r.id, year: r.year, sem: r.sem, level: r.level, gen: r.gen, questions: r.questions.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })), answers: {}, i: 0 };
+      const r = await ST.store.startExam({ year: sem.year, sem: sem.sem, level: cfg.level, count: n });
+      run = { id: r.id, year: r.year, sem: r.sem, level: r.level, questions: r.questions.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })), answers: {}, i: 0 };
       view = "run";
     } catch (e) {
       ST.toast("⚠️", "Prüfung konnte nicht gestartet werden: " + e.message, "err");
@@ -233,8 +230,6 @@
     on("[data-count]", (b) => { cfg.count = b.dataset.count === "all" ? "all" : Number(b.dataset.count); saveCfg(); draw(); });
     const ci = body.querySelector("[data-countinput]");
     if (ci) ci.addEventListener("change", () => { const v = Math.max(1, Number(ci.value) || 1); cfg.count = v; saveCfg(); draw(); });
-    const gen = body.querySelector("[data-gen]");
-    if (gen) gen.addEventListener("change", () => { cfg.gen = gen.checked; saveCfg(); draw(); });
     on("[data-start]", start);
     on("[data-practicesem]", () => { modal.close(true); ST.practice.open({ scope: "sem", sem: cfg.key }); });
     on("[data-opt]", (b) => { run.answers[run.i] = Number(b.dataset.opt); draw(); });

@@ -2,7 +2,7 @@
  * Gemeinsame Logik für Browser und Server (UMD):
  *  - Semester-Zuordnung der Skills (aus „Wann“ der Anforderungen)
  *  - Notenskala
- *  - Fragenpool der Semesterprüfungen (Fachfragen + automatisch erzeugte Lehrplanfragen)
+ *  - Fragenpool der Semesterprüfungen (Fachfragen der Skills)
  *  - Auswahl der Prüfungsfragen
  * Im Browser als window.STShared, in Node per require("./js/shared.js").
  */
@@ -114,66 +114,22 @@
     ].map((q) => ({ id: q.id, q: q.q, options: q.options, answer: q.answer, d: q.d, node: n.id, kind: "fach" })));
   }
 
-  // Lehrplanfragen aus den Skill-Elementen des Semesters
-  function genQuestions(model, nodes, rng = Math.random) {
-    const out = [];
-    const uniq = (correct, cands, n = 3) => {
-      const seen = new Set([correct]);
-      const res = [];
-      for (const c of shuffle(cands, rng)) { if (!seen.has(c)) { seen.add(c); res.push(c); } if (res.length === n) break; }
-      return res;
-    };
-    for (const n of nodes) {
-      const others = nodes.filter((o) => o !== n);
-      // leicht: Anforderung → Skill (Ablenker bevorzugt aus anderen Bereichen)
-      if (others.length >= 2) {
-        for (const r of n.reqs) {
-          const pool = [...shuffle(others.filter((o) => o.track !== n.track), rng), ...shuffle(others.filter((o) => o.track === n.track), rng)].map((o) => o.title);
-          const ds = uniq(n.title, pool.slice(0, 6));
-          if (ds.length >= 2) out.push({ d: 1, kind: "lehrplan", node: n.id, q: `Zu welchem Skill gehört die Anforderung „${r.t}“?`, options: [n.title, ...ds], answer: 0 });
-        }
-      }
-      // mittel: Skill → Anforderung
-      const otherReqs = others.flatMap((o) => o.reqs.map((r) => r.t));
-      for (const r of n.reqs) {
-        const ds = uniq(r.t, otherReqs.filter((t) => !n.reqs.some((x) => x.t === t)));
-        if (ds.length >= 2) out.push({ d: 2, kind: "lehrplan", node: n.id, q: `Welche Anforderung gehört zum Skill „${n.title}“?`, options: [r.t, ...ds], answer: 0 });
-      }
-      // schwer: Voraussetzungen und Abhängigkeiten
-      if (!n.requiresAll) {
-        const related = new Set([n.id, ...ancestors(model, n.id), ...descendants(model, n.id)]);
-        const earlier = model.nodes.filter((o) => !related.has(o.id) && !o.requiresAll && o.year <= n.year).map((o) => o.title);
-        for (const p of n.prereqs) {
-          const ds = uniq(model.byId[p].title, earlier);
-          if (ds.length >= 2) out.push({ d: 3, kind: "lehrplan", node: n.id, q: `Welcher Skill ist eine direkte Voraussetzung für „${n.title}“?`, options: [model.byId[p].title, ...ds], answer: 0 });
-        }
-        const later = model.nodes.filter((o) => !related.has(o.id) && !o.requiresAll && o.year >= n.year).map((o) => o.title);
-        for (const dId of n.dependents) {
-          if (model.byId[dId].requiresAll) continue;
-          const ds = uniq(model.byId[dId].title, later);
-          if (ds.length >= 2) out.push({ d: 3, kind: "lehrplan", node: n.id, q: `Welcher Skill baut direkt auf „${n.title}“ auf?`, options: [model.byId[dId].title, ...ds], answer: 0 });
-        }
-      }
-    }
-    return out;
-  }
-
-  function examPool(model, sem, level, gen, { requireAnswer = true, rng = Math.random } = {}) {
-    const all = [...fachQuestions(sem.nodes, { requireAnswer }), ...(gen ? genQuestions(model, sem.nodes, rng) : [])];
+  function examPool(model, sem, level, { requireAnswer = true } = {}) {
+    const all = fachQuestions(sem.nodes, { requireAnswer });
     return String(level) === "mix" ? all : all.filter((q) => String(q.d) === String(level));
   }
-  function examCounts(model, sem, gen, opts = {}) {
-    const all = examPool(model, sem, "mix", gen, opts);
+  function examCounts(model, sem, opts = {}) {
+    const all = examPool(model, sem, "mix", opts);
     return { 1: all.filter((q) => q.d === 1).length, 2: all.filter((q) => q.d === 2).length, 3: all.filter((q) => q.d === 3).length, mix: all.length };
   }
 
-  // Auswahl: reihum über die Skills (breite Abdeckung), Fachfragen zuerst
+  // Auswahl: reihum über die Skills (breite Abdeckung)
   function pickQuestions(questions, count, rng = Math.random) {
     const groups = new Map();
     for (const q of questions) groups.set(q.node, [...(groups.get(q.node) || []), q]);
     for (const [k, list] of groups) {
       const s = shuffle(list, rng);
-      groups.set(k, [...s.filter((q) => q.kind === "fach"), ...s.filter((q) => q.kind !== "fach")]);
+      groups.set(k, s);
     }
     const order = shuffle([...groups.keys()], rng);
     const res = [];
@@ -191,6 +147,6 @@
   return {
     shuffle, semTags, nodeSemesters, GRADES, pct, gradeOf, gradeName, LEVELS,
     buildModel, ancestors, descendants, semesters,
-    validQ, validShape, fachQuestions, genQuestions, examPool, examCounts, pickQuestions
+    validQ, validShape, fachQuestions, examPool, examCounts, pickQuestions
   };
 });

@@ -149,7 +149,7 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
 - **Lernressourcen** je Skill
 - **Semesterprüfungen** (⋯ ▸ Semesterprüfungen oder Taste `E`): je Lehrjahr und Semester; Schwierigkeit
   (leicht/mittel/schwer/gemischt) und Fragenanzahl wählbar. Fragen aus den Skills des Semesters:
-  Fachfragen (`content.js`, `exam-questions.js`) und automatisch erzeugte Lehrplanfragen.
+  Prüfungsfragen der Skills (`content.js` als „leicht“, `exam-questions.js`).
   Benotung nach österreichischer Skala, Auswertung mit „Wiederholen“-Liste, Ergebnisse im Profil gespeichert.
   Semester eines Skills = aus „Wann“ der Anforderungen (1. Semester → 1, 2. Semester/Ziel → 2, ohne Angabe → beide)
 - **Eigene Fragen einreichen**: In der Seitenleiste jedes Skills (oder ⋯ ▸ Eigene Frage einreichen) können
