@@ -59,7 +59,7 @@
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
   const gradeOf = (p) => GRADES.find((x) => p >= x.min);
   const gradeName = (g) => (GRADES.find((x) => x.g === g) || GRADES[4]).name;
-  const LEVELS = { 1: "Leicht", 2: "Mittel", 3: "Schwer", mix: "Gemischt" };
+  const LEVELS = { 1: "Leicht", 2: "Mittel", 3: "Schwer", 4: "Sehr schwer", mix: "Gemischt" };
 
   // ── Modell ────────────────────────────────────────────
   // Minimales Modell aus den Baumdaten (der Browser hat ein reicheres in core.js – gleiche Felder).
@@ -120,7 +120,7 @@
   }
   function examCounts(model, sem, opts = {}) {
     const all = examPool(model, sem, "mix", opts);
-    return { 1: all.filter((q) => q.d === 1).length, 2: all.filter((q) => q.d === 2).length, 3: all.filter((q) => q.d === 3).length, mix: all.length };
+    return { 1: all.filter((q) => q.d === 1).length, 2: all.filter((q) => q.d === 2).length, 3: all.filter((q) => q.d === 3).length, 4: all.filter((q) => q.d === 4).length, mix: all.length };
   }
 
   // Auswahl: reihum über die Skills (breite Abdeckung)

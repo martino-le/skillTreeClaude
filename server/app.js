@@ -160,7 +160,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     need(new Set(options.map((o) => o.toLowerCase())).size === options.length, 400, "Antworten doppelt");
     const answer = Number(b.answer);
     need(Number.isInteger(answer) && answer >= 0 && answer < options.length, 400, "Richtige Antwort fehlt");
-    return { q, options, answer, kind: b.kind === "quiz" ? "quiz" : "exam", d: [1, 2, 3].includes(Number(b.d)) ? Number(b.d) : 2 };
+    return { q, options, answer, kind: b.kind === "quiz" ? "quiz" : "exam", d: [1, 2, 3, 4].includes(Number(b.d)) ? Number(b.d) : 2 };
   }
 
   // ── Modell des aktuellen Baums (für Prüfungen) ─────────
@@ -502,7 +502,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   // ── Semesterprüfungen ──────────────────────────────────
   function startExam(user, b) {
     const year = Number(b.year), sem = Number(b.sem);
-    const level = ["1", "2", "3", "mix"].includes(String(b.level)) ? String(b.level) : "2";
+    const level = ["1", "2", "3", "4", "mix"].includes(String(b.level)) ? String(b.level) : "2";
     const model = Shared.buildModel(store.readTree());
     const semester = Shared.semesters(model).find((s) => s.year === year && s.sem === sem);
     need(semester, 400, "Unbekanntes Semester");

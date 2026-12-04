@@ -16,6 +16,7 @@
     1: "Grundbegriffe und Zuordnungen",
     2: "Anwendung und Zusammenhänge",
     3: "Vertiefung, Abgrenzungen und Abhängigkeiten",
+    4: "LAP-Niveau: anspruchsvolle Fragen über mehrere Themen (z. B. LAP-Wiederholung)",
     mix: "Fragen aller Schwierigkeitsstufen"
   };
   const COUNTS = [5, 10, 15, 20, 30];
@@ -96,7 +97,7 @@
       <p class="muted small">Skills in diesem Semester: ${sem.nodes.map((x) => esc(x.title)).join(" · ")}</p>
 
       <h3>2 · Schwierigkeit</h3>
-      <div class="fchips">${["1", "2", "3", "mix"].map((l) => `<button class="fchip ${cfg.level === l ? "on" : ""}" data-level="${l}" ${c[l] ? "" : "disabled"} title="${LEVEL_HINT[l]}">${LEVELS[l]} <span class="muted">(${c[l]})</span></button>`).join("")}</div>
+      <div class="fchips">${["1", "2", "3", "4", "mix"].map((l) => `<button class="fchip ${cfg.level === l ? "on" : ""}" data-level="${l}" ${c[l] ? "" : "disabled"} title="${LEVEL_HINT[l]}">${LEVELS[l]} <span class="muted">(${c[l]})</span></button>`).join("")}</div>
       <p class="muted small">${LEVEL_HINT[cfg.level]}</p>
 
       <h3>3 · Anzahl Fragen</h3>
@@ -128,7 +129,7 @@
       <div class="ex-card" tabindex="-1">
         <div class="ex-meta">
           <span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>
-          <span class="ex-diff" title="Schwierigkeit">${"●".repeat(q.d)}${"○".repeat(3 - q.d)}</span>
+          <span class="ex-diff" title="Schwierigkeit: ${LEVELS[q.d] || q.d}">${"●".repeat(q.d)}${"○".repeat(Math.max(0, 4 - q.d))}</span>
         </div>
         <div class="ex-q">${esc(q.q)}</div>
         <div class="ex-opts">${q.order.map((oi, k) => `<button class="ex-opt ${run.answers[run.i] === oi ? "sel" : ""}" data-opt="${oi}"><kbd>${k + 1}</kbd><span>${esc(q.options[oi])}</span></button>`).join("")}</div>

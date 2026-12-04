@@ -128,3 +128,16 @@ test("🎯 Geübt: wird vermerkt, sobald alle Übungsfragen eines Skills richtig
   await s.lehrling.del(url);
   assert.deepEqual((await s.lehrling.get(url)).data.practiced, {});
 });
+
+test("Semesterprüfung „Sehr schwer“ (Stufe 4) lässt sich starten und abgeben", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const start = await s.lehrling.post("/api/exams", { year: 4, sem: 1, level: "4", count: 10 });
+  assert.equal(start.status, 201);
+  assert.equal(start.data.level, "4");
+  assert.equal(start.data.questions.length, 10);
+  assert.ok(start.data.questions.every((q) => q.d === 4 && !("answer" in q)));
+  const r = await s.lehrling.post(`/api/exams/${start.data.id}/submit`, { answers: {} });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.rec.level, "4");
+});

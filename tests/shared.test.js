@@ -72,3 +72,22 @@ test("Wahlfächer zählen nicht für den Schlussstein", () => {
   for (const n of electives) assert.ok(!anc.has(n.id), `${n.id} darf nicht Voraussetzung für ${cap.id} sein`);
   assert.ok(anc.has("i_net1") && anc.has("w_money"), "neue Pflicht-Skills gehören dazu");
 });
+
+test("Stufe 4 „Sehr schwer“: alle Fragen von LAP-Wiederholung, je Skill mindestens zwei, eigene Prüfungsart", () => {
+  const tree = loadDefaultTree();
+  const lap = tree.nodes.find((n) => n.id === "l_repeat");
+  assert.equal(lap.quiz.length, 0, "frühere Quizfragen sind jetzt Prüfungsfragen der Stufe 4");
+  assert.ok(lap.exam.length >= 15);
+  assert.ok(lap.exam.every((q) => q.d === 4), "alle Fragen des Skills auf Stufe 4");
+  assert.equal(SH.LEVELS[4], "Sehr schwer");
+  for (const n of tree.nodes.filter((x) => !x.requiresAll)) {
+    assert.ok(n.exam.filter((q) => q.d === 4).length >= 2, `${n.id}: mindestens zwei Fragen der Stufe 4`);
+  }
+  const model = SH.buildModel(tree);
+  for (const sem of SH.semesters(model)) {
+    const c = SH.examCounts(model, sem);
+    assert.ok(c[4] >= 2 * sem.nodes.filter((n) => !n.requiresAll).length, sem.key);
+    assert.ok(SH.examPool(model, sem, "4").every((q) => q.d === 4));
+    assert.equal(c.mix, c[1] + c[2] + c[3] + c[4], "Gemischt enthält auch Stufe 4");
+  }
+});

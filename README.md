@@ -148,8 +148,10 @@ wieder. Fragen zu Skills, die nur in der Datenbank existieren, werden gemeldet u
   Quizfragen (`content.js`, im Editor „Leichte Prüfungsfragen“) fließen als leichte Fragen in die Semesterprüfungen ein.
 - **Lernressourcen** je Skill
 - **Semesterprüfungen** (⋯ ▸ Semesterprüfungen oder Taste `E`): je Lehrjahr und Semester; Schwierigkeit
-  (leicht/mittel/schwer/gemischt) und Fragenanzahl wählbar. Fragen aus den Skills des Semesters:
-  Prüfungsfragen der Skills (`content.js` als „leicht“, `exam-questions.js`).
+  (leicht/mittel/schwer/**sehr schwer**/gemischt) und Fragenanzahl wählbar. Fragen aus den Skills des Semesters:
+  Prüfungsfragen der Skills (`content.js` als „leicht“, `exam-questions.js`). Stufe 4 „Sehr schwer“ ist LAP-Niveau:
+  jeder Skill hat mindestens zwei solche Fragen, „LAP-Wiederholung“ besteht nur daraus (20 Fragen zu Sortieren,
+  Generics, Design Patterns, MVC, Netzwerk, Transaktionen und HTTP); im Editor mit `[4]` vor der Frage.
   Benotung nach österreichischer Skala, Auswertung mit „Wiederholen“-Liste, Ergebnisse im Profil gespeichert.
   Semester eines Skills = aus „Wann“ der Anforderungen (1. Semester → 1, 2. Semester/Ziel → 2, ohne Angabe → beide)
 - **Eigene Fragen einreichen**: In der Seitenleiste jedes Skills (oder ⋯ ▸ Eigene Frage einreichen) können
@@ -230,7 +232,7 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 |---|---|
 | `skills.js` | Standard-Skilltree: Bereiche, Skills, Abhängigkeiten, Anforderungen |
 | `content.js` | Lernressourcen und leichte Prüfungsfragen (frühere Quizfragen) je Skill |
-| `exam-questions.js` | Prüfungsfragen je Skill mit Schwierigkeit (d: 1–3) |
+| `exam-questions.js` | Prüfungsfragen je Skill mit Schwierigkeit (d: 1–4) |
 | `js/exam.js` | Semesterprüfungen (Anzeige; Auswahl und Bewertung am Server) |
 | `js/shared.js` | Gemeinsame Logik für Browser und Server: Semester, Notenskala, Fragenpool |
 | `js/core.js` | Datenmodell, Status, Filter, Migration, Undo |

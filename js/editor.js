@@ -32,7 +32,7 @@
       const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
       let q = lines.shift();
       let d;
-      const dm = q.match(/^\[([123])\]\s*/);
+      const dm = q.match(/^\[([1234])\]\s*/);
       if (dm) { d = Number(dm[1]); q = q.slice(dm[0].length); }
       const options = [];
       let answer = -1;
@@ -134,7 +134,7 @@
 
         <h3>Prüfungsfragen <span class="muted">(Semesterprüfungen)</span></h3>
         <textarea data-f="examText" rows="7" class="mono" placeholder="[2] Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort">${esc(draft.examText)}</textarea>
-        <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer (ohne Angabe: mittel).</p>
+        <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer, <code>[4]</code> sehr schwer (ohne Angabe: mittel).</p>
 
         <div class="p-actions sticky-actions">
           <button class="btn primary" data-save>💾 Speichern</button>

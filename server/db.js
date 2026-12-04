@@ -217,7 +217,7 @@ function open(dataDir, { log = console.log } = {}) {
           if (!qid || usedIds.has(qid)) qid = "q_" + crypto.randomBytes(6).toString("hex");
           usedIds.add(qid);
           run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d, sid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            qid, id, kind, k, x.q, JSON.stringify(x.options), x.answer, [1, 2, 3].includes(x.d) ? x.d : (kind === "exam" ? 2 : null), x.sid || null);
+            qid, id, kind, k, x.q, JSON.stringify(x.options), x.answer, [1, 2, 3, 4].includes(x.d) ? x.d : (kind === "exam" ? 2 : null), x.sid || null);
         });
       });
       setMeta("tree_title", d.title || "Skilltree");

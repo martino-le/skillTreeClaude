@@ -15,7 +15,7 @@
     rejected: { label: "Nicht übernommen", icon: "✕" }
   };
   const KIND = { quiz: "Semesterprüfung (leicht)", exam: "Semesterprüfung" };
-  const DIFF = { 1: "leicht", 2: "mittel", 3: "schwer" };
+  const DIFF = { 1: "leicht", 2: "mittel", 3: "schwer", 4: "sehr schwer" };
   const MAX_OPTS = 6;
 
   const S = {

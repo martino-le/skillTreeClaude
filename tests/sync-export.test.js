@@ -14,6 +14,8 @@ const qOf = (store, id) => store.get("SELECT * FROM questions WHERE id = ?", id)
 // Standardbaum mit Änderung (simuliert eine bearbeitete content.js / exam-questions.js)
 function changedDefaults(fn) { const t = loadDefaultTree(); fn(t); return t; }
 const node = (t, id) => t.nodes.find((n) => n.id === id);
+// ID der letzten Prüfungsfrage eines Skills (wird in den Tests entfernt)
+const lastExamId = (id) => node(loadDefaultTree(), id).exam.at(-1).id;
 
 test("frische Datenbank: nichts abzugleichen", async (t) => {
   const srv = await startServer();
@@ -37,7 +39,7 @@ test("geänderte, neue und entfernte Standardfragen werden übernommen", async (
   assert.deepEqual([p.added.length, p.updated.length, p.removed.length], [1, 1, 1]);
   assert.equal(qOf(store, "a_lang.quiz.1").q, "Neue Formulierung der ersten Frage?");
   assert.equal(qOf(store, "a_lang.quiz.3").answer, 2);
-  assert.equal(qOf(store, "a_types.exam.4"), undefined);
+  assert.equal(qOf(store, lastExamId("a_types")), undefined);
   assert.equal(Sync.plan(store, def).changes, 0, "zweiter Lauf ändert nichts mehr");
 });
 
@@ -69,11 +71,11 @@ test("aus den Dateien entfernt, aber in der Datenbank geändert → bleibt", asy
   const srv = await startServer();
   t.after(() => srv.stop());
   const store = srv.app.store;
-  store.run("UPDATE questions SET q = ? WHERE id = ?", "Lokal angepasst?", "a_types.exam.4");
+  store.run("UPDATE questions SET q = ? WHERE id = ?", "Lokal angepasst?", lastExamId("a_types"));
   const p = Sync.apply(store, changedDefaults((tr) => node(tr, "a_types").exam.pop()));
   assert.equal(p.removed.length, 0);
-  assert.equal(p.keptChanged[0].id, "a_types.exam.4");
-  assert.ok(qOf(store, "a_types.exam.4"));
+  assert.equal(p.keptChanged[0].id, lastExamId("a_types"));
+  assert.ok(qOf(store, lastExamId("a_types")));
 });
 
 test("gleiche Frage unter anderer ID (z. B. nach Export) wird nicht doppelt angelegt", async (t) => {

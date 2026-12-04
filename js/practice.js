@@ -111,7 +111,7 @@
       <div class="ex-card pr-card" tabindex="-1">
         <div class="ex-meta">
           <button class="chip linkchip" data-skill="${n.id}" style="border-color:${t.color};color:${t.color}">${esc(n.title)}${ST.isPracticed(n) ? " · 🎯 geübt" : ""}</button>
-          <span class="ex-diff" title="Schwierigkeit">${"●".repeat(q.d)}${"○".repeat(3 - q.d)}</span>
+          <span class="ex-diff" title="Schwierigkeit: ${SH.LEVELS[q.d] || q.d}">${"●".repeat(q.d)}${"○".repeat(Math.max(0, 4 - q.d))}</span>
           ${s ? `<span class="muted small">bisher ${s.ok}/${s.n} richtig</span>` : `<span class="muted small">neu</span>`}
         </div>
         <div class="ex-q">${esc(q.q)}</div>

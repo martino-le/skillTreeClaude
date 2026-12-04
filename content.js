@@ -409,11 +409,6 @@ window.SKILL_EXTRAS = {
     ],
     g_re1: [
       { q: "Was ist eine nicht-funktionale Anforderung?", options: ["Eine Qualitätseigenschaft wie Antwortzeit oder Sicherheit", "Eine konkrete Funktion wie „Rechnung als PDF drucken“", "Eine Anforderung, die nicht umgesetzt werden muss", "Eine Anforderung, die nur das Datenbankschema betrifft"], answer: 0 }
-    ],
-    l_repeat: [
-      { q: "Welche durchschnittliche Laufzeit hat Quicksort?", options: ["O(n log n)", "O(n²)", "O(n)", "O(log n)"], answer: 0 },
-      { q: "Was ermöglichen Generics?", options: ["Typsichere, wiederverwendbare Klassen und Methoden", "Klassen, die zur Laufzeit beliebige Typen annehmen", "Automatische Umwandlung zwischen allen Datentypen", "Mehrfachvererbung von Klassen in C#"], answer: 0 },
-      { q: "Auf welcher OSI-Schicht arbeitet IP?", options: ["Schicht 3 – Vermittlung", "Schicht 2 – Sicherung", "Schicht 4 – Transport", "Schicht 7 – Anwendung"], answer: 0 }
     ]
   }
 };
