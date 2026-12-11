@@ -1,0 +1,174 @@
+@* Übersicht-Schublade (wie openOverview in js/game.js): Fortschritt, Erfolge, Aktivität *@
+@using System.Globalization
+
+<aside class="overview">
+  <header class="ov-head">
+    <nav class="tabs">
+      <button class="tab @(Tab == "progress" ? "active" : "")" @onclick="@(() => TabChanged.InvokeAsync("progress"))">Fortschritt</button>
+      <button class="tab @(Tab == "achievements" ? "active" : "")" @onclick="@(() => TabChanged.InvokeAsync("achievements"))">Erfolge</button>
+      <button class="tab @(Tab == "activity" ? "active" : "")" @onclick="@(() => TabChanged.InvokeAsync("activity"))">Aktivität</button>
+    </nav>
+    <button class="icon-btn" title="Schließen (Esc)" @onclick="OnClose">✕</button>
+  </header>
+  <div class="ov-body">
+    @{ var ach = Game.Achievements(Tree, Progress); }
+    @if (Tab == "progress")
+    {
+      var lv = Progress.Level(Tree);
+      var rk = Progress.RankOf(Tree);
+      var start = 50 * lv.Level * (lv.Level - 1);
+      var ri = Array.IndexOf(Progress.Ranks, rk);
+      var nx = ri < Progress.Ranks.Length - 1 ? Progress.Ranks[ri + 1] : null;
+      var max = Progress.MaxXp(Tree);
+      var reqXp = Tree.Nodes.Sum(Progress.DoneCount) * Progress.ReqXp;
+      var (cont, ready) = Game.NextUp(Tree, Progress);
+      <div class="rank-card">
+        <div class="rank-icon">@rk.Icon</div>
+        <div class="rank-info">
+          <div class="rank-name">@rk.Name</div>
+          <div class="muted">Level @lv.Level · @lv.Xp / @max XP gesamt</div>
+          <div class="bar xp"><div class="bar-fill" style="width:@(Progress.Pct(lv.Xp - start, lv.Next - start))%"></div></div>
+          <div class="muted small">@(lv.Xp - start) / @(lv.Next - start) XP bis Level @(lv.Level + 1)</div>
+          @if (nx != null)
+          {
+            <div class="small">Nächster Rang: <b>@nx.Icon @nx.Name</b> – noch @Math.Max(0, (int)Math.Ceiling(nx.Min * max) - lv.Xp) XP@(nx.Id == "lap" ? " (alle Skills meistern)" : "")</div>
+          }
+          else { <div class="small">Höchster Rang erreicht 🎉</div> }
+        </div>
+      </div>
+      <div class="xp-grid">
+        <div><b>@reqXp</b><small>Anforderungen (@Progress.ReqXp XP)</small></div>
+        <div><b>@(lv.Xp - reqXp)</b><small>Skills (+@Progress.SkillXp XP)</small></div>
+        <div><b>@ach.Count(a => a.At != null)</b><small>Erfolge</small></div>
+      </div>
+      var sems = Tree.Years.SelectMany(y => new[] { (Y: y, S: 1), (Y: y, S: 2) }).ToList();
+      var passed = sems.Count(x => Progress.Exams.Any(e => e.Year == x.Y && e.Sem == x.S && e.Grade <= 4));
+      <h3>Semesterprüfungen <span class="muted">(@passed/@sems.Count bestanden)</span></h3>
+      <div class="ex-mini">
+        @foreach (var (y, sm) in sems)
+        {
+          var list = Progress.Exams.Where(e => e.Year == y && e.Sem == sm).ToList();
+          var best = list.OrderByDescending(e => e.Pct).FirstOrDefault();
+          <a class="ex-mini-cell @(best != null ? "g" + best.Grade : "")" href="/?open=exam" title="@y. Lj · @sm. Semester@(best != null ? $" – beste: {Game.GradeName(best.Grade)} ({best.Pct} %), {list.Count} Versuch(e)" : " – noch keine Prüfung")">
+            <b>@y.@sm</b><small>@(best != null ? best.Pct + " %" : "–")</small></a>
+        }
+      </div>
+      <h3>Weitermachen <span class="muted">(@cont.Count)</span></h3>
+      @if (cont.Count > 0) { <div class="nx-list">@foreach (var n in cont) { @Item(n) }</div> } else { <p class="muted small">Gerade nichts angefangen.</p> }
+      <h3>Als Nächstes – bereit zum Start <span class="muted">(@ready.Count)</span></h3>
+      @if (ready.Count > 0) { <div class="nx-list">@foreach (var n in ready) { @Item(n) }</div> } else { <p class="muted small">Keine unbegonnenen Skills.</p> }
+      <h3>Ränge</h3>
+      <ol class="rank-list">@foreach (var r in Progress.Ranks)
+        {
+          <li class="@(r.Id == rk.Id ? "cur" : "")">@r.Icon @r.Name <span class="muted">@(r.Id == "lap" ? "alle Skills" : $"{Math.Round(r.Min * 100)} % der XP")</span></li>
+        }</ol>
+    }
+    else if (Tab == "achievements")
+    {
+      <p class="muted">@ach.Count(a => a.At != null) von @ach.Count Erfolgen freigeschaltet</p>
+      <div class="badges">
+        @foreach (var a in ach)
+        {
+          <div class="badge @(a.At != null ? "earned" : "")" style="@(a.Color != null ? $"--bc:{a.Color}" : "")" title="@a.Desc">
+            <div class="b-icon">@(a.At != null ? a.Icon : "🔒")</div>
+            <div class="b-title">@a.Title</div>
+            <div class="b-desc">@a.Desc</div>
+            @if (a.At != null) { <div class="b-date">@Date(a.At)</div> }
+          </div>
+        }
+      </div>
+    }
+    else
+    {
+      var st = Game.Streaks(Progress);
+      var all = Game.Activity(Tree, Progress, ach);
+      var ev = dayFilter == null ? all : all.Where(e => Game.DayKey(e.At) == dayFilter).ToList();
+      var groups = ev.Take(limit).GroupBy(e => Game.DayKey(e.At)).ToList();
+      <div class="xp-grid three">
+        <div><b>@st.ActiveDays</b><small>aktive Tage</small></div>
+        <div><b>@st.Current</b><small>aktuelle Serie</small></div>
+        <div><b>@st.Best</b><small>längste Serie</small></div>
+      </div>
+      <h3>Aktivität der letzten 12 Monate</h3>
+      @Heatmap()
+      <h3>Zeitleiste @if (dayFilter != null) { <span>– @Date(dayFilter + "T12:00:00") <button class="linkish" @onclick="@(() => dayFilter = null)">alle Tage anzeigen</button></span> }</h3>
+      @if (groups.Count == 0) { <p class="muted">Noch keine Aktivität@(dayFilter != null ? " an diesem Tag" : "").</p> }
+      else
+      {
+        <div class="timeline">
+          @foreach (var g in groups)
+          {
+            <div class="tl-day"><div class="tl-date">@DateTime.ParseExact(g.Key, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("ddd, dd.MM.yyyy", De)</div>
+              @foreach (var e in g)
+              {
+                <div class="tl-item @e.Type"><span class="tl-ic">@e.Icon</span>
+                  <span class="tl-text">@e.Text @if (e.Node != null && e.Type == "req") { <button class="chip linkchip" @onclick="@(() => OnOpenNode.InvokeAsync(e.Node))">@Tree.ById[e.Node].Title</button> }</span>
+                  <span class="tl-time">@Time(e.At)</span></div>
+              }
+            </div>
+          }
+        </div>
+        @if (ev.Count > limit) { <button class="btn" @onclick="@(() => limit += 100)">Mehr anzeigen (@(ev.Count - limit) weitere)</button> }
+      }
+    }
+  </div>
+</aside>
+
+@code {
+    [Parameter, EditorRequired] public TreeModel Tree { get; set; } = default!;
+    [Parameter, EditorRequired] public Progress Progress { get; set; } = default!;
+    [Parameter] public string Tab { get; set; } = "progress";
+    [Parameter] public EventCallback<string> TabChanged { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<string> OnOpenNode { get; set; }
+
+    static readonly CultureInfo De = CultureInfo.GetCultureInfo("de-AT");
+    string? dayFilter;
+    int limit = 60;
+
+    static string Date(string iso) => DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("dd.MM.yyyy", De) : "";
+    static string Time(string iso) => DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("HH:mm", De) : "";
+
+    RenderFragment Item(SkillNode n) => __builder =>
+    {
+        var t = Tree.TrackById[n.Track];
+        var c = Progress.DoneCount(n);
+        <button class="nx-item" style="--c:@t.Color" @onclick="@(() => OnOpenNode.InvokeAsync(n.Id))">
+          <span class="mini-ring" style="--p:@Progress.Pct(c, n.Reqs.Count)"></span>
+          <span class="nx-main"><b>@n.Title</b><small>@t.Name · @n.Year. Lj · @c/@n.Reqs.Count@(Progress.Status(n) == "seen" ? " · 👁 angeschaut" : "")</small></span>
+        </button>
+    };
+
+    // Kalender der letzten 52 Wochen (Montag bis Sonntag je Spalte)
+    RenderFragment Heatmap() => __builder =>
+    {
+        var counts = Game.DayCounts(Progress);
+        var today = DateTime.Today;
+        var start = today.AddDays(-52 * 7 - ((int)today.DayOfWeek + 6) % 7);
+        var col = 0; var lastMonth = -1;
+        var months = new List<(int Col, string Label)>();
+        var cells = new List<(string Key, int Lvl, int Row, int Col, int Count, DateTime D)>();
+        for (var d = start; d <= today; d = d.AddDays(1))
+        {
+            var k = d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var c = counts.GetValueOrDefault(k);
+            var wd = ((int)d.DayOfWeek + 6) % 7;
+            if (wd == 0 && d.Month != lastMonth) { months.Add((col, d.ToString("MMM", De))); lastMonth = d.Month; }
+            cells.Add((k, c == 0 ? 0 : c == 1 ? 1 : c <= 3 ? 2 : c <= 6 ? 3 : 4, wd, col, c, d));
+            if (wd == 6) col++;
+        }
+        <div class="heatmap-wrap">
+          <div class="hm-months" style="grid-template-columns:repeat(@(col + 1),var(--hm))">@foreach (var m in months) { <span style="grid-column:@(m.Col + 1)">@m.Label</span> }</div>
+          <div class="hm-body"><div class="hm-days"><span>Mo</span><span></span><span>Mi</span><span></span><span>Fr</span><span></span><span></span></div>
+            <div class="heatmap" style="grid-template-columns:repeat(@(col + 1),var(--hm))">
+              @foreach (var x in cells)
+              {
+                <button class="hm l@(x.Lvl) @(dayFilter == x.Key ? "sel" : "")" style="grid-row:@(x.Row + 1);grid-column:@(x.Col + 1)"
+                        title="@x.D.ToString("dd.MM.yyyy", De): @x.Count @(x.Count == 1 ? "Aktivität" : "Aktivitäten")"
+                        @onclick="@(() => dayFilter = dayFilter == x.Key ? null : x.Key)"></button>
+              }
+            </div></div>
+          <div class="hm-legend">weniger <i class="hm l0"></i><i class="hm l1"></i><i class="hm l2"></i><i class="hm l3"></i><i class="hm l4"></i> mehr</div>
+        </div>
+    };
+}

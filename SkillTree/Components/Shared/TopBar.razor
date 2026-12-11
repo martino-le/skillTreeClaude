@@ -26,7 +26,7 @@
           <button class="@(User?.Id == ProfileId ? "current" : "")" @onclick="@(() => Pick(User!.Id))">@(User?.Id == ProfileId ? "✓ " : "")Eigenes Profil</button>
         }
         <hr>
-        <a href="/neu/konto">🔑 Eigenes Passwort ändern</a>
+        <a href="/neu/konto">👤 Eigenes Konto (Name, Passwort)</a>
         <form method="post" action="/neu/abmelden"><button type="submit">⎋ Abmelden</button></form>
       </div>
     }
@@ -37,12 +37,12 @@
     var lv = Progress.Level(Tree);
     var rk = Progress.RankOf(Tree);
     var start = 50 * lv.Level * (lv.Level - 1);
-    <div class="rank-widget" title="Level und Rang">
+    <button class="rank-widget" title="Übersicht, Erfolge & Aktivität" @onclick="OnRank">
       <span class="rw-icon">@rk.Icon</span>
       <span class="rw-text"><b>Lv @lv.Level</b> · @rk.Name
         <span class="rw-bar"><i style="width:@(Progress.Pct(lv.Xp - start, lv.Next - start))%"></i></span>
         <small>@lv.Xp XP · noch @(lv.Next - lv.Xp) bis Lv @(lv.Level + 1)</small></span>
-    </div>
+    </button>
 
     var done = Tree.Nodes.Sum(Progress.DoneCount);
     <div class="overall" title="Gesamtfortschritt">
@@ -116,6 +116,7 @@
     [Parameter] public EventCallback<int> OnYear { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? MenuContent { get; set; }
+    [Parameter] public EventCallback OnRank { get; set; }
 
     string? open;
     string theme = "dark";

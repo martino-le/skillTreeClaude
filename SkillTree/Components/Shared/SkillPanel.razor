@@ -1,3 +1,4 @@
+@inject Sources Sources
 @* Inhalt der Seitenleiste eines Skills (wie view() in js/panel.js): Anforderungen abhaken bzw. als angeschaut
    markieren, Notizen (nur Anzeige), Lernressourcen, Voraussetzungen. *@
 
@@ -69,7 +70,25 @@
           <div class="rt">@r.T</div>
           <div class="meta">@foreach (var m in meta) { <span class="chip">@m</span> }
             @if (src == "") { <span class="chip src-none" title="Diese Anforderung stammt weder aus LehrstoffLehrjahre.docx noch aus einem Lehrplan">eigene Anforderung</span> }
-            else { <span class="chip">@src</span> }</div>
+            else
+            {
+              <button type="button" class="chip linkchip src-chip @(openSrc.Contains(r.Id) ? "on" : "")" title="Originaltext aus Lehrstoff-Dokument bzw. Lehrplan anzeigen"
+                      @onclick="@(() => ToggleSrc(r.Id))" @onclick:preventDefault>@src</button>
+            }</div>
+          @if (openSrc.Contains(r.Id))
+          {
+            foreach (var id in r.Lp)
+            {
+              var it = Sources.Lehrplan(id);
+              <blockquote class="src-quote lp">@if (it == null) { @($"{id}: Lehrplantext nicht gefunden.") } else { <div class="sq-head">📘 @id · @it.Head</div>@it.Text }</blockquote>
+            }
+            foreach (var nr in r.Src)
+            {
+              var d = int.TryParse(nr, out var k) ? Sources.LehrstoffRow(k) : null;
+              <blockquote class="src-quote">@if (d == null) { @($"Zeile {nr}: Originaltext nicht gefunden.") }
+                else { <div class="sq-head">LehrstoffLehrjahre.docx · Zeile @nr · @d.Lj. Lj@(d.Wo != null ? $" · {d.Wo}" : "")@(d.Wann != null ? $" · {d.Wann}" : "")@(d.Wer != null ? $" · {d.Wer}" : "")</div>@d.Text }</blockquote>
+            }
+          }
           @if (on) { <div class="when">✓ abgehakt am @Date(Progress.Checked[r.Id])</div> }
           @if (seen) { <div class="when seen-when">👁 angeschaut am @Date(Progress.Seen[r.Id]) – noch nicht erledigt</div> }
         </div>
@@ -120,7 +139,6 @@
   <button class="btn" disabled="@visible.All(r => Progress.Checked.ContainsKey(r.Id))" @onclick="@(() => OnCheck.InvokeAsync((visible.Select(r => r.Id).ToList(), true)))">Alle abhaken</button>
   <button class="btn" disabled="@(!visible.Any(r => Progress.Checked.ContainsKey(r.Id)))" @onclick="@(() => OnCheck.InvokeAsync((visible.Select(r => r.Id).ToList(), false)))">Zurücksetzen</button>
 </div>
-<p class="muted small">Quellen-Texte (Lehrstoff, Lehrplan): in der <a href="@OldLink">bisherigen Oberfläche</a>.</p>
 
 @if (Own && n.QuestionCount > 0)
 {
@@ -168,7 +186,8 @@
     [Parameter] public EventCallback OnClearFilters { get; set; }
     [Parameter] public EventCallback<(string ReqId, string Text, List<Resource> Links)> OnNote { get; set; }
 
-    readonly HashSet<string> openNotes = [];
+    readonly HashSet<string> openNotes = [], openSrc = [];
+    void ToggleSrc(string id) { if (!openSrc.Remove(id)) openSrc.Add(id); }
     string newLabel = "", newUrl = "";
     string? linkError;
 
@@ -183,7 +202,6 @@
         newLabel = newUrl = "";
     }
 
-    string OldLink => Own ? "/" : "/?profile=" + Uri.EscapeDataString(ProfileId);
 
     static string Date(string iso) =>
         DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)

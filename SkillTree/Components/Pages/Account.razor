@@ -5,9 +5,9 @@
 @inject Store Store
 @inject NavigationManager Nav
 
-<PageTitle>Passwort ändern · Skilltree</PageTitle>
+<PageTitle>Konto · Skilltree</PageTitle>
 
-<AuthCard Title="🔑 Eigenes Passwort ändern">
+<AuthCard Title="👤 Eigenes Konto">
   @if (user == null)
   {
     <p class="small">Bitte zuerst <a href="/neu/anmelden">anmelden</a>.</p>
@@ -20,7 +20,16 @@
   else
   {
     <p class="muted small">Angemeldet als <b>@user.Name</b></p>
+    <form class="form auth-form" method="post" @formname="name" @onsubmit="Rename" novalidate>
+      <AntiforgeryToken />
+      <h3 class="auth-title">✏️ Namen ändern</h3>
+      <label class="f">Name<input name="NewName" value="@(NewName ?? user.Name)" maxlength="80" minlength="2" required></label>
+      <button class="btn" type="submit">Namen speichern</button>
+      @if (nameMsg != null) { <div class="small @(nameOk ? "ok" : "auth-error err")">@nameMsg</div> }
+    </form>
+    <hr>
     <form class="form auth-form" method="post" @formname="pw" @onsubmit="Submit" novalidate>
+      <h3 class="auth-title">🔑 Passwort ändern</h3>
       <AntiforgeryToken />
       <label class="f">Bisheriges Passwort<input name="Old" type="password" autocomplete="current-password" required autofocus></label>
       <label class="f">Neues Passwort (mind. 6 Zeichen)<input name="Password" type="password" autocomplete="new-password" minlength="6" required></label>
@@ -34,13 +43,27 @@
 
 @code {
     [CascadingParameter] HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "name")] string? NewName { get; set; }
     [SupplyParameterFromForm] string? Old { get; set; }
     [SupplyParameterFromForm] string? Password { get; set; }
     [SupplyParameterFromForm] string? Password2 { get; set; }
 
     SessionUser? user;
-    string? error;
-    bool done;
+    string? error, nameMsg;
+    bool done, nameOk;
+
+    void Rename()
+    {
+        if (user == null) return;
+        try
+        {
+            JsonNode? r;
+            lock (Store.Db.Lock) r = Api.HandleAs("PATCH", "/api/profiles/" + user.Id, user, "", () => new JsonObject { ["name"] = NewName ?? "" }).Body;
+            user = user with { Name = (string?)r?["name"] ?? user.Name };
+            nameMsg = "Name gespeichert"; nameOk = true;
+        }
+        catch (ApiError e) { nameMsg = e.Message; nameOk = false; }
+    }
 
     protected override void OnInitialized()
     {
