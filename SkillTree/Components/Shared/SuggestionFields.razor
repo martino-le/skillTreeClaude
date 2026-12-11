@@ -1,0 +1,49 @@
+@* Eingabefelder einer Frage (Einreichen und Prüfen), wie fieldsHtml in js/suggest.js *@
+
+<div class="form sg-form">
+  @if (WithNode)
+  {
+    <label class="f">Skill
+      <select value="@Draft.NodeId" @onchange="@(e => Draft.NodeId = e.Value?.ToString() ?? "")">
+        @foreach (var y in Tree.Years)
+        {
+          <optgroup label="@y. Lehrjahr">
+            @foreach (var n in Tree.Nodes.Where(n => n.Year == y)) { <option value="@n.Id">@n.Title</option> }
+          </optgroup>
+        }
+      </select></label>
+  }
+  <div class="f-row">
+    <label class="f sg-diff">Schwierigkeit
+      <select value="@Draft.D" @onchange="@(e => Draft.D = int.TryParse(e.Value?.ToString(), out var d) ? d : 2)">
+        @foreach (var (k, l) in Suggestion.DiffLabel) { <option value="@k">@l</option> }
+      </select></label>
+  </div>
+  <label class="f">Frage<textarea rows="2" maxlength="500" placeholder="z. B. Was unterscheidet eine Klasse von einem Objekt?" @bind="Draft.Q" @bind:event="oninput"></textarea></label>
+  <div class="f">Antworten <span class="small">(richtige Antwort mit ● markieren)</span></div>
+  <div class="sg-opts">
+    @for (var i = 0; i < Draft.Options.Count; i++)
+    {
+      var k = i;
+      <div class="sg-opt" @key="@($"{Key}-{k}-{Draft.Options.Count}")">
+        <input type="radio" name="sg-ans-@Key" checked="@(Draft.Answer == k)" title="Richtige Antwort" aria-label="Antwort @(k + 1) ist richtig" @onchange="@(() => Draft.Answer = k)">
+        <input value="@Draft.Options[k]" maxlength="300" placeholder="@(k == 0 ? "Antwort" : "Weitere Antwort")" aria-label="Antwort @(k + 1)" @oninput="@(e => Draft.Options[k] = e.Value?.ToString() ?? "")">
+        @if (Draft.Options.Count > 2) { <button type="button" class="icon-btn small" title="Antwort entfernen" @onclick="@(() => Draft.RemoveOption(k))">✕</button> }
+      </div>
+    }
+  </div>
+  @if (Draft.Options.Count < SuggestionDraft.MaxOptions) { <div><button type="button" class="btn small" @onclick="@(() => Draft.Options.Add(""))">＋ Antwort</button></div> }
+  @if (WithComment)
+  {
+    <label class="f">Kommentar für die Ausbilder*in (optional)<input maxlength="500" placeholder="z. B. Quelle, warum die Frage wichtig ist" @bind="Draft.Comment" @bind:event="oninput"></label>
+  }
+  @if (Draft.Error != null) { <div class="sg-error err small">@Draft.Error</div> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SuggestionDraft Draft { get; set; } = default!;
+    [Parameter, EditorRequired] public TreeModel Tree { get; set; } = default!;
+    [Parameter] public string Key { get; set; } = "new";
+    [Parameter] public bool WithNode { get; set; }
+    [Parameter] public bool WithComment { get; set; }
+}

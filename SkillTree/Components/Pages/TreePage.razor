@@ -238,6 +238,17 @@ else
     </div>
   }
 
+  @if (confirmWithdraw != null)
+  {
+    <div class="modal-backdrop" @onclick="@(() => confirmWithdraw = null)">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>Einreichung zurückziehen?</h2></header>
+        <div class="modal-body"><p>„@confirmWithdraw.Q“</p>
+          <div class="p-actions"><button class="btn danger" @onclick="Withdraw">Zurückziehen</button><button class="btn" @onclick="@(() => confirmWithdraw = null)">Abbrechen</button></div></div>
+      </div>
+    </div>
+  }
+
   @if (confirmReset)
   {
     <div class="modal-backdrop" @onclick="@(() => confirmReset = false)">
@@ -257,7 +268,7 @@ else
     <aside class="panel" style="--c:@tree.TrackById[sn.Track].Color">
       <button class="panel-close" title="Schließen" @onclick="ClosePanel">✕</button>
       <div class="panel-body">
-        <SkillPanel Node="sn" Tree="tree" Progress="progress" Own="Own" Filters="filters" OnClearFilters="@(() => SetFilter(filters.Reset))" OnNote="SaveNote" PathOn="pathTo == sn.Id" PathSet="pathSet" ProfileId="@profileId"
+        <SkillPanel Node="sn" Tree="tree" Progress="progress" Own="Own" Filters="filters" OnClearFilters="@(() => SetFilter(filters.Reset))" OnNote="SaveNote" Suggestions="suggestions" OnWithdraw="@(x => confirmWithdraw = x)" PathOn="pathTo == sn.Id" PathSet="pathSet" ProfileId="@profileId"
                     OnCheck="SetChecked" OnSeen="SetSeen" OnOpen="@(id => Open(id, true))" OnPath="@(() => SetPath(pathTo == sn.Id ? null : sn.Id))" />
       </div>
     </aside>
@@ -276,6 +287,30 @@ else
     Progress? progress;
     TreeLayout? layout;
     List<ProfileInfo> profiles = [];
+    List<Suggestion>? suggestions;
+    Suggestion? confirmWithdraw;
+
+    void Withdraw()
+    {
+        var x = confirmWithdraw!;
+        confirmWithdraw = null;
+        try { Session.Call("DELETE", "/api/suggestions/" + Uri.EscapeDataString(x.Id)); suggestions?.Remove(x); }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+    }
+
+    // Rückmeldungen zu eigenen Fragen seit dem letzten Besuch (wie notifyDecisions in js/suggest.js)
+    async Task NotifyDecisions()
+    {
+        if (suggestions == null || Session.IsTrainer || Session.User is not { } u) return;
+        var key = "st-sugg-seen-" + u.Id;
+        var seen = await JS.InvokeAsync<string?>("stNeu.lsGet", key);
+        try { seen = seen != null ? System.Text.Json.JsonSerializer.Deserialize<string>(seen) : ""; } catch (System.Text.Json.JsonException) { seen = ""; }
+        var fresh = suggestions.Where(x => x.AuthorId == u.Id && x.DecidedAt != null && string.CompareOrdinal(x.DecidedAt, seen) > 0 && x.Status != "pending").ToList();
+        foreach (var x in fresh.Take(3))
+            ShowToast(x.Status == "accepted" ? "✅" : "💬", $"Deine Frage zu „{tree!.ById.GetValueOrDefault(x.NodeId)?.Title ?? x.NodeId}“ wurde {(x.Status == "accepted" ? "freigegeben" : "nicht übernommen")}{(x.Note != "" ? ": " + x.Note : "")}", x.Status == "accepted" ? "gold" : "");
+        if (fresh.Count > 3) ShowToast("💡", $"… und {fresh.Count - 3} weitere Rückmeldungen zu deinen Fragen", "");
+        await JS.InvokeVoidAsync("stNeu.lsSet", key, System.Text.Json.JsonSerializer.Serialize(DateTimeOffset.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")));
+    }
     string profileId = "";
     string? selected, hoverId, pathTo, loadError;
     HashSet<string> pathSet = [];
@@ -307,6 +342,7 @@ else
             allWer = Filters.AllWer(tree);
             profileId = Session.IsTrainer && profiles.Any(p => p.Id == ProfilParam) ? ProfilParam! : user.Id;
             LoadProgress();
+            suggestions = Suggestion.List(Session.Call("GET", "/api/suggestions"));
         }
         catch (ApiError e) { loadError = "Der Skilltree konnte nicht geladen werden: " + e.Message; }
     }
@@ -335,6 +371,7 @@ else
             mmMin = await JS.InvokeAsync<string?>("stNeu.lsGet", "st-minimap-min") == "true";
             selfRef = DotNetObjectReference.Create(this);
             await JS.InvokeVoidAsync("stNeu.keys", selfRef);
+            await NotifyDecisions();
             StateHasChanged();
         }
         if (layout == null || !needInit) return;

@@ -1,0 +1,182 @@
+@page "/neu/einreichungen"
+@rendermode Modes.Server
+@* Eingereichte Fragen prüfen (nur Trainer*innen, wie openReview in js/suggest.js):
+   überarbeiten, freigeben (→ Frage landet im Skilltree), nicht übernehmen, wieder öffnen, löschen. *@
+@inject Session Session
+@inject NavigationManager Nav
+
+<PageTitle>Eingereichte Fragen · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="📥 Eingereichte Fragen"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null)
+{
+  <AuthCard><p class="muted small">Lade Einreichungen …</p></AuthCard>
+}
+else
+{
+  var inNode = list.Where(s => nodeFilter == null || s.NodeId == nodeFilter).ToList();
+  var rows = inNode.Where(s => status == "all" || s.Status == status)
+    .OrderBy(s => status == "pending" ? s.CreatedAt : "")
+    .ThenByDescending(s => status == "pending" ? "" : s.DecidedAt ?? s.CreatedAt, StringComparer.Ordinal).ToList();
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page bz-quiz">
+    <div class="bz-card sg-modal">
+      <header class="bz-quiz-head"><h2>📥 Eingereichte Fragen</h2><a class="btn" href="/neu">← Zum Skilltree</a></header>
+      <div class="sg-toolbar">
+        <nav class="tabs">
+          @foreach (var (k, v) in Suggestion.StatusInfo)
+          {
+            <button class="tab @(status == k ? "active" : "")" @onclick="@(() => status = k)">@v.Label (@inNode.Count(s => s.Status == k))</button>
+          }
+          <button class="tab @(status == "all" ? "active" : "")" @onclick="@(() => status = "all")">Alle</button>
+        </nav>
+        @if (nodeFilter != null) { <span class="chip">Skill: @NodeTitle(nodeFilter) <button class="linkish" title="Alle Skills anzeigen" @onclick="@(() => nodeFilter = null)">✕</button></span> }
+      </div>
+      @if (rows.Count == 0)
+      {
+        <p class="muted">@(status == "pending" ? "🎉 Keine Fragen warten auf Prüfung." : "Keine Einreichungen in dieser Ansicht.")</p>
+      }
+      @foreach (var s in rows)
+      {
+        var n = tree.ById.GetValueOrDefault(s.NodeId);
+        var info = Suggestion.StatusInfo[s.Status];
+        <article class="sg-card @(s.Status == "pending" ? "" : "done")" @key="s.Id">
+          <header class="sg-head">
+            @if (n != null) { <a class="link" href="/neu?skill=@Uri.EscapeDataString(n.Id)"><span class="dot" style="background:@tree.TrackById[n.Track].Color"></span>@n.Title</a> }
+            else { <span class="link"><span class="dot" style="background:var(--line)"></span>@NodeTitle(s.NodeId)</span> }
+            <span class="chip sg-status @s.Status">@info.Icon @info.Label</span>
+            <span class="muted small">von <b>@s.AuthorName</b> · @DateTime(s.CreatedAt)</span>
+          </header>
+          @if (s.Comment != "") { <blockquote class="sg-comment">💬 @s.Comment</blockquote> }
+          @if (s.Status == "pending")
+          {
+            var d = DraftOf(s);
+            <SuggestionFields Draft="d" Tree="tree" Key="@s.Id" />
+            <label class="f">Rückmeldung an den Lehrling (optional)<input maxlength="500" placeholder="z. B. Danke! Leicht umformuliert freigegeben." @bind="d.Note" @bind:event="oninput"></label>
+            <div class="p-actions">
+              <button class="btn primary" disabled="@busy" @onclick="@(() => Accept(s))">✓ Freigeben</button>
+              <button class="btn danger" disabled="@busy" @onclick="@(() => Decide(s, "rejected", null, d.Note.Trim(), "✕", "Frage nicht übernommen"))">✕ Nicht übernehmen</button>
+              <span class="grow"></span>
+              <button class="btn small" title="Einreichung endgültig löschen" disabled="@busy" @onclick="@(() => confirmDelete = s)">🗑</button>
+            </div>
+          }
+          else
+          {
+            <div class="sg-q"><b>@s.Q</b> <span class="chip">@Suggestion.KindLabel[s.Kind]@(s.Kind == "exam" ? " · " + Suggestion.DiffLabel.GetValueOrDefault(s.D, "mittel") : "")</span></div>
+            <ul class="sg-answers">@for (var i = 0; i < s.Options.Count; i++) { <li class="@(i == s.Answer ? "right" : "")">@(i == s.Answer ? "✓" : "–") @s.Options[i]</li> }</ul>
+            <p class="muted small">@info.Label am @DateTime(s.DecidedAt)@(s.Note != "" ? $" · Rückmeldung: „{s.Note}“" : "")</p>
+            <div class="p-actions">
+              @if (s.Status == "rejected") { <button class="btn small" disabled="@busy" @onclick="@(() => Decide(s, "pending", null, "", "↺", "Wieder geöffnet"))">↺ Wieder öffnen</button> }
+              else { <span class="muted small">Ändern oder entfernen im <a href="/neu/editor?skill=@Uri.EscapeDataString(s.NodeId)">Editor</a> unter Prüfungsfragen.</span> }
+              <span class="grow"></span>
+              <button class="btn small" title="Einreichung endgültig löschen" disabled="@busy" @onclick="@(() => confirmDelete = s)">🗑</button>
+            </div>
+          }
+        </article>
+      }
+    </div>
+  </main>
+
+  @if (confirmDelete != null)
+  {
+    <div class="modal-backdrop" @onclick="@(() => confirmDelete = null)">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>Einreichung löschen?</h2></header>
+        <div class="modal-body">
+          <p>„@confirmDelete.Q“ wird endgültig gelöscht.@(confirmDelete.Status == "accepted" ? " Die bereits freigegebene Frage bleibt im Skilltree." : "")</p>
+          <div class="p-actions"><button class="btn danger" @onclick="Delete">Löschen</button><button class="btn" @onclick="@(() => confirmDelete = null)">Abbrechen</button></div>
+        </div>
+      </div>
+    </div>
+  }
+  <div class="toasts" aria-live="polite">
+    @foreach (var t in toasts) { <div class="toast @t.Cls"><span class="ic">@t.Icon</span><span>@t.Text</span></div> }
+  </div>
+}
+
+@code {
+    sealed record Toast(string Icon, string Text, string Cls);
+
+    [SupplyParameterFromQuery(Name = "skill")] public string? QSkill { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? QStatus { get; set; }
+
+    TreeModel? tree;
+    List<ProfileInfo> profiles = [];
+    List<Suggestion> list = [];
+    readonly Dictionary<string, SuggestionDraft> drafts = [];
+    string? error, nodeFilter;
+    string status = "pending";
+    bool busy;
+    Suggestion? confirmDelete;
+    readonly List<Toast> toasts = [];
+
+    static readonly System.Globalization.CultureInfo De = System.Globalization.CultureInfo.GetCultureInfo("de-AT");
+    static string DateTime(string? iso) => DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("dd.MM.yyyy HH:mm", De) : "";
+    string NodeTitle(string id) => tree!.ById.TryGetValue(id, out var n) ? n.Title : $"(gelöschter Skill {id})";
+    SuggestionDraft DraftOf(Suggestion s) => drafts.TryGetValue(s.Id, out var d) ? d : drafts[s.Id] = SuggestionDraft.Of(s);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        if (!Session.IsTrainer) { error = "Nur für Trainer*innen."; return; }
+        try
+        {
+            tree = TreeModel.From((JsonObject)Session.Call("GET", "/api/tree")!["tree"]!);
+            profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            list = Suggestion.List(Session.Call("GET", "/api/suggestions"));
+            if (QSkill != null && tree.ById.ContainsKey(QSkill)) nodeFilter = QSkill;
+            if (QStatus is "pending" or "accepted" or "rejected" or "all") status = QStatus;
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+
+    void Accept(Suggestion s)
+    {
+        var d = DraftOf(s);
+        d.Error = d.Validate(tree!);
+        if (d.Error != null) return;
+        Decide(s, "accepted", d.ToJson(), d.Note.Trim(), "✅", $"Frage freigegeben für {Suggestion.KindLabel[d.Kind]}: {NodeTitle(s.NodeId)}");
+    }
+
+    void Decide(Suggestion s, string st, JsonObject? fields, string note, string icon, string msg)
+    {
+        busy = true;
+        try
+        {
+            var patch = fields ?? new JsonObject();
+            patch.Remove("nodeId");
+            patch["status"] = st;
+            patch["note"] = note;
+            var updated = Suggestion.From((JsonObject)Session.Call("PATCH", "/api/suggestions/" + Uri.EscapeDataString(s.Id), patch)!);
+            list[list.IndexOf(s)] = updated;
+            drafts.Remove(s.Id);
+            ShowToast(icon, msg, "");
+        }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+        finally { busy = false; }
+    }
+
+    void Delete()
+    {
+        var s = confirmDelete!;
+        confirmDelete = null;
+        try
+        {
+            Session.Call("DELETE", "/api/suggestions/" + Uri.EscapeDataString(s.Id));
+            list.Remove(s);
+            drafts.Remove(s.Id);
+        }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+    }
+
+    void ShowToast(string icon, string text, string cls)
+    {
+        var t = new Toast(icon, text, cls);
+        toasts.Add(t);
+        _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }));
+    }
+}

@@ -79,24 +79,23 @@
             <a href="/neu/pruefung">📝 Semesterprüfungen</a>
             <a href="/neu/ueben">🎯 Üben</a>
           }
+          @{ var rq = viewingOther ? "?profil=" + Uri.EscapeDataString(ProfileId) : ""; }
+          <a href="@("/neu/nachweis" + rq)" target="_blank" rel="noopener">📄 Ausbildungsnachweis (Drucken/PDF)</a>
+          <a href="@("/neu/nachweis" + (rq == "" ? "?" : rq + "&") + "download=1")">⬇ Ausbildungsnachweis als HTML-Datei</a>
           @if (trainer)
           {
             <a href="/neu/uebersicht">👥 Trainer-Übersicht</a>
             <a href="/neu/konten">👤 Konten verwalten</a>
+            <a href="/neu/einreichungen">📥 Eingereichte Fragen prüfen</a>
+            <a href="/neu/editor">✏️ Skilltree bearbeiten</a>
+          }
+          else
+          {
+            <a href="/neu/frage-einreichen">✍️ Eigene Frage einreichen …</a>
           }
           <hr>
           <div class="menu-label">Bisherige Oberfläche</div>
           <a href="@Old("overview")">🏅 Übersicht, Erfolge &amp; Aktivität</a>
-          <a href="@Old("report")">📄 Ausbildungsnachweis</a>
-          @if (trainer)
-          {
-            <a href="@Old("review")">📥 Eingereichte Fragen prüfen</a>
-            <a href="@Old("editor")">✏️ Skilltree bearbeiten</a>
-          }
-          else
-          {
-            <a href="@Old("suggest")">✍️ Eigene Frage einreichen …</a>
-          }
           <a href="@Old(null)">↩ Alles in der bisherigen Oberfläche</a>
         </div>
       }

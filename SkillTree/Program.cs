@@ -154,6 +154,24 @@ app.MapPost("/neu/abmelden", (HttpContext ctx) =>
     ctx.Response.Headers.SetCookie = $"{ApiHandler.Cookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0";
     return Results.Redirect("/neu/anmelden");
 }).DisableAntiforgery();
+// Ausbildungsnachweis als eigenständige, druckbare Seite (?profil=… für Trainer*innen, ?download=1 als Datei)
+app.MapGet("/neu/nachweis", async (HttpContext ctx, Session session, string? profil, string? download) =>
+{
+    var auth = await ctx.AuthenticateAsync(SessionAuthHandler.SchemeName);
+    var user = auth.Succeeded ? session.Load(auth.Principal!) : null;
+    if (user == null) return Results.Redirect("/neu/anmelden");
+    var id = string.IsNullOrEmpty(profil) ? user.Id : profil;
+    try
+    {
+        var raw = (JsonObject)session.Call("GET", "/api/tree")!["tree"]!;
+        var progress = Progress.From(session.Call("GET", "/api/progress/" + Uri.EscapeDataString(id)));   // fremdes Profil: nur Trainer (sonst 403)
+        var name = progress.Name is { Length: > 0 } n ? n : "Lehrling";
+        var html = Report.Build(TreeModel.From(raw), progress, name, raw["title"]?.ToString() is { Length: > 0 } t ? t : "Skilltree");
+        if (download == "1") ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{Report.FileName(name)}\"";
+        return Results.Content(html, "text/html; charset=utf-8");
+    }
+    catch (ApiError e) { return Results.Text(e.Message, "text/plain; charset=utf-8", statusCode: e.Status); }
+});
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 // Tägliche Sicherung der Datenbank

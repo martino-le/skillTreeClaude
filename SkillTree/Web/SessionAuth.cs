@@ -50,9 +50,11 @@ public sealed class Session(Store store, ApiHandler api, AuthenticationStateProv
     public bool IsTrainer => User?.Role == "trainer";
 
     /// <summary>Benutzer aus dem Cookie der Verbindung laden; null = nicht (mehr) angemeldet.</summary>
-    public async Task<SessionUser?> LoadAsync()
+    public async Task<SessionUser?> LoadAsync() => Load((await auth.GetAuthenticationStateAsync()).User);
+
+    /// <summary>Wie <see cref="LoadAsync"/>, aber mit den Claims einer HTTP-Anfrage (für einfache Endpunkte ohne Komponente).</summary>
+    public SessionUser? Load(ClaimsPrincipal p)
     {
-        var p = (await auth.GetAuthenticationStateAsync()).User;
         _id = p.FindFirstValue(ClaimTypes.NameIdentifier);
         _pwv = p.FindFirstValue("pwv");
         Refresh();
