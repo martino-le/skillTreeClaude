@@ -37,3 +37,25 @@ jobs:
         run: for f in server.js server/*.js js/*.js tools/*.js tests/*.js *.js; do node --check "$f" || exit 1; done
       - name: Tests
         run: npm test
+
+  dotnet:
+    name: Tests gegen den .NET-Server (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: .NET-Server bauen
+        run: dotnet build SkillTree -c Debug
+      - name: Tests gegen den .NET-Server
+        run: npm test
+        env:
+          SKILLTREE_SERVER: dotnet

@@ -5,14 +5,36 @@ Ordner `lehrplaene/` (Berufsbild, Rahmenlehrplan der Berufsschule, Wiener Landes
 
 ## Starten
 
-Voraussetzung: **Node.js 22.13 oder neuer** (für das eingebaute `node:sqlite`). Externe Pakete gibt es keine.
+Der Server ist auf **ASP.NET Core (.NET 10)** umgestellt (Ordner `SkillTree/`, Schritt 1 der Umstellung auf Blazor –
+siehe unten). Voraussetzung: **.NET SDK 10**. Für Tests und Werkzeuge (`tools/`) wird weiterhin
+**Node.js 22.13 oder neuer** gebraucht.
 
 ```
-node server.js
+dotnet run --project SkillTree
 ```
 oder Doppelklick auf `start.bat`, dann http://localhost:8080 öffnen.
-Optional: `node server.js --port 3000 --data <Ordner>` (z. B. zum Testen mit einer Kopie der Daten),
-`HOST=0.0.0.0` um im Netzwerk erreichbar zu sein (dann unbedingt hinter einem HTTPS-Proxy betreiben).
+Optional: `dotnet run --project SkillTree -- --port 3000 --data <Ordner>` (z. B. zum Testen mit einer Kopie der Daten),
+`HOST=0.0.0.0` um im Netzwerk erreichbar zu sein (dann unbedingt hinter einem HTTPS-Proxy betreiben),
+`TRAINER_PIN=…` wie bisher.
+
+Der bisherige Node-Server (`node server.js`) funktioniert noch und nutzt dieselbe Datenbank. Nur er übernimmt
+JSON-Daten aus der Zeit vor SQLite (`data/profiles`, `accounts.json` …); der .NET-Server weist beim Start darauf hin.
+
+### Umstellung auf Blazor
+
+| Schritt | Inhalt | Stand |
+|---|---|---|
+| 1 | Server → ASP.NET Core: gleiche API, gleiche Datenbank, Oberfläche (`index.html`, `js/`) unverändert | ✅ |
+| 2 | Anmeldung, Dashboard, Skilltree als Blazor-Server-Seiten | offen |
+| 3 | Üben, Prüfungen, Fragetypen | offen |
+| 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | offen |
+| 5 | Tests (xUnit) und Werkzeuge nach C#, Node-Code entfernen | offen |
+
+Der .NET-Server verhält sich wie `server/app.js`: gleiche Routen, Statuscodes, Meldungen und JSON-Ausgabe
+(byte-gleich mit `JSON.stringify`). Passwörter (scrypt), Sitzungs-Cookies und die Fingerabdrücke des
+Fragen-Abgleichs sind kompatibel – bestehende Konten, Sitzungen und `data/skilltree.db` gelten weiter.
+`skills.js`, `content.js` und `exam-questions.js` bleiben JavaScript und werden mit [Jint](https://github.com/sebastienros/jint)
+ausgewertet.
 
 Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
 geöffnet zeigt nur einen Hinweis.
@@ -24,6 +46,13 @@ npm test          # alle automatischen Tests (node:test, ohne Abhängigkeiten)
 npm run check     # Herkunft der Anforderungen + Antwortlängen der Fragen
 npm run ci        # beides – so wie GitHub Actions bei jedem Push (.github/workflows/ci.yml)
 npm run export    # Fragen aus der Datenbank in content.js / exam-questions.js schreiben
+```
+
+Dieselben Tests gegen den .NET-Server:
+
+```
+dotnet build SkillTree
+SKILLTREE_SERVER=dotnet npm test      # PowerShell: $env:SKILLTREE_SERVER="dotnet"; npm test
 ```
 
 Die Tests starten den Server mit einer leeren Datenbank in einem temporären Ordner und prüfen u. a.
@@ -284,7 +313,8 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/report.js` | Ausbildungsnachweis |
 | `js/dashboard.js` | Trainer-Übersicht |
 | `js/main.js` | Start, Kopfzeile, Menüs, Tastatur |
-| `server.js` | Startet den Server |
+| `SkillTree/` | ASP.NET-Core-Server (C#): `Program.cs` Start und statische Dateien, `Api/` Routen, `Data/` SQLite, `Domain/` Fragetypen, Abgleich, Standardbaum, `Infrastructure/` JSON wie JavaScript, scrypt |
+| `server.js` | Startet den bisherigen Node-Server |
 | `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Prüfungsbewertung, Editor, eingereichte Fragen |
 | `server/db.js` | SQLite-Schema, Skilltree lesen/schreiben, Fortschritt, Sicherung, Übernahme alter JSON-Daten |
 | `server/defaults.js` | Lädt den Standard-Skilltree aus skills.js, content.js, exam-questions.js |

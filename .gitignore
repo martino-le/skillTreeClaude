@@ -5,6 +5,8 @@ data/*
 progress.json
 
 # Sonstiges
+SkillTree/bin/
+SkillTree/obj/
 *.tmp
 node_modules/
 .DS_Store
