@@ -10,6 +10,8 @@
     var missing = n.RequiresAll
         ? Tree.Nodes.Where(o => o != n && !o.Elective && !Progress.IsDone(o)).Select(o => o.Id).ToList()
         : n.Prereqs.Where(p => !Progress.IsDone(Tree.ById[p])).ToList();
+    var visible = n.Reqs.Where(Filters.ReqVisible).ToList();
+    var hiddenCount = n.Reqs.Count - visible.Count;
 }
 <div class="p-chips">
   <span class="chip track" style="background:@t.Color">@t.Name</span>
@@ -48,8 +50,12 @@
 }
 
 <h3>Anforderungen</h3>
+@if (hiddenCount > 0)
+{
+  <div class="filter-note">@hiddenCount Anforderung@(hiddenCount > 1 ? "en" : "") durch Filter ausgeblendet · <button class="linkish" @onclick="OnClearFilters">Filter zurücksetzen</button></div>
+}
 <ul class="reqs">
-  @foreach (var r in n.Reqs)
+  @foreach (var r in visible)
   {
     var on = Progress.Checked.ContainsKey(r.Id);
     var seen = Progress.IsSeen(r.Id);
@@ -74,7 +80,8 @@
                 title="@(seen ? "Markierung „angeschaut“ entfernen" : "Als angeschaut markieren – gelesen, aber noch nicht erledigt")"
                 @onclick="@(() => OnSeen.InvokeAsync((r.Id, !seen)))">👁</button>
       }
-      @if (Progress.Notes.TryGetValue(r.Id, out var note))
+      @{ var note = Progress.Notes.GetValueOrDefault(r.Id) ?? new Note("", []); var isOpen = openNotes.Contains(r.Id); var count = (note.Text != "" ? 1 : 0) + note.Links.Count; }
+      @if (!isOpen && count > 0)
       {
         <div class="note-preview">
           @if (note.Text != "") { <div class="note-text">@note.Text</div> }
@@ -84,14 +91,36 @@
           }
         </div>
       }
+      <button class="linkish note-toggle" @onclick="@(() => ToggleNote(r.Id))">@(isOpen ? "▴ Notiz schließen" : $"📝 Notiz & Nachweise{(count > 0 ? $" ({count})" : "")}")</button>
+      @if (isOpen)
+      {
+        <div class="note-editor">
+          <textarea rows="3" placeholder="Notiz, z. B. „Umgesetzt im Projekt X, siehe Repo Y“" value="@note.Text"
+                    @onchange="@(e => OnNote.InvokeAsync((r.Id, e.Value as string ?? "", note.Links)))"></textarea>
+          <div class="ev-list">
+            @for (var i = 0; i < note.Links.Count; i++)
+            {
+              var idx = i; var l = note.Links[i];
+              <div class="ev-row"><a href="@l.Url" target="_blank" rel="noopener noreferrer">🔗 @(l.Title != "" ? l.Title : l.Url)</a>
+                <button class="icon-btn small" title="Link entfernen" @onclick="@(() => OnNote.InvokeAsync((r.Id, note.Text, note.Links.Where((_, j) => j != idx).ToList())))">✕</button></div>
+            }
+          </div>
+          <form class="ev-add" @onsubmit="@(() => AddLink(r.Id, note))" @onsubmit:preventDefault>
+            <input placeholder="Bezeichnung (z. B. PR #12)" aria-label="Bezeichnung" @bind="newLabel" @bind:event="oninput">
+            <input type="url" placeholder="https://…" aria-label="URL" required @bind="newUrl" @bind:event="oninput">
+            <button class="btn small" type="submit">+ Link</button>
+          </form>
+          @if (linkError != null) { <div class="err small">@linkError</div> }
+        </div>
+      }
     </li>
   }
 </ul>
 <div class="p-actions">
-  <button class="btn" disabled="@n.Reqs.All(r => Progress.Checked.ContainsKey(r.Id))" @onclick="@(() => OnCheck.InvokeAsync((n.Reqs.Select(r => r.Id), true)))">Alle abhaken</button>
-  <button class="btn" disabled="@(!n.Reqs.Any(r => Progress.Checked.ContainsKey(r.Id)))" @onclick="@(() => OnCheck.InvokeAsync((n.Reqs.Select(r => r.Id), false)))">Zurücksetzen</button>
+  <button class="btn" disabled="@visible.All(r => Progress.Checked.ContainsKey(r.Id))" @onclick="@(() => OnCheck.InvokeAsync((visible.Select(r => r.Id).ToList(), true)))">Alle abhaken</button>
+  <button class="btn" disabled="@(!visible.Any(r => Progress.Checked.ContainsKey(r.Id)))" @onclick="@(() => OnCheck.InvokeAsync((visible.Select(r => r.Id).ToList(), false)))">Zurücksetzen</button>
 </div>
-<p class="muted small">Notizen &amp; Nachweis-Links bearbeiten, Quellen-Texte: in der <a href="@OldLink">bisherigen Oberfläche</a>.</p>
+<p class="muted small">Quellen-Texte (Lehrstoff, Lehrplan): in der <a href="@OldLink">bisherigen Oberfläche</a>.</p>
 
 @if (Own && n.QuestionCount > 0)
 {
@@ -135,6 +164,24 @@
     [Parameter] public EventCallback<(string Id, bool On)> OnSeen { get; set; }
     [Parameter] public EventCallback<string> OnOpen { get; set; }
     [Parameter] public EventCallback OnPath { get; set; }
+    [Parameter] public Filters Filters { get; set; } = new();
+    [Parameter] public EventCallback OnClearFilters { get; set; }
+    [Parameter] public EventCallback<(string ReqId, string Text, List<Resource> Links)> OnNote { get; set; }
+
+    readonly HashSet<string> openNotes = [];
+    string newLabel = "", newUrl = "";
+    string? linkError;
+
+    void ToggleNote(string id) { if (!openNotes.Remove(id)) openNotes.Add(id); linkError = null; }
+
+    async Task AddLink(string reqId, Note note)
+    {
+        var url = TreeModel.SafeUrl(newUrl);
+        if (url == null) { linkError = "Bitte eine Adresse mit http:// oder https:// eingeben"; return; }
+        linkError = null;
+        await OnNote.InvokeAsync((reqId, note.Text, [.. note.Links, new Resource(newLabel.Trim(), url)]));
+        newLabel = newUrl = "";
+    }
 
     string OldLink => Own ? "/" : "/?profile=" + Uri.EscapeDataString(ProfileId);
 

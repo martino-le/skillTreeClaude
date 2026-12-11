@@ -26,7 +26,8 @@ JSON-Daten aus der Zeit vor SQLite (`data/profiles`, `accounts.json` …); der .
 |---|---|---|
 | 1 | Server → ASP.NET Core: gleiche API, gleiche Datenbank, Oberfläche (`index.html`, `js/`) unverändert | ✅ |
 | 2 | Anmeldung, Trainer-Übersicht, Skilltree als Blazor-Server-Seiten unter `/neu` | ✅ |
-| 2b | Rest der Skilltree-Ansicht in Blazor (siehe unten) | offen |
+| 2b | Filter, Listenansicht, Notizen, Kontenverwaltung, Export/Zurücksetzen in Blazor | ✅ |
+| 2c | Minimap, Tastenkürzel, Rückgängig, Erfolge/Aktivität, Quelltexte, Import (siehe unten) | offen |
 | 3 | Üben, Prüfungen, Fragetypen | offen |
 | 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | offen |
 | 5 | Tests (xUnit) und Werkzeuge nach C#, Node-Code entfernen | offen |
@@ -42,9 +43,10 @@ ausgewertet.
 | Adresse | Inhalt |
 |---|---|
 | `/neu/anmelden` | Anmelden (auch erstes Passwort für Profile ohne Passwort), „Neu hier?“, erstes Trainer-Konto einrichten |
-| `/neu` | Skilltree: Baum mit Lehrjahren und Bereichen, Seitenleiste zum Abhaken und „angeschaut“-Markieren, Suche, Pfad, Zoom/Verschieben, Lehrjahre einklappen, Level/Rang, Profilwechsel für Trainer*innen (`/neu?profil=<id>`) |
+| `/neu` | Skilltree: Baum- oder Listenansicht (☰), Seitenleiste zum Abhaken und „angeschaut“-Markieren, Notizen & Nachweis-Links, Suche, Filter (Semester, Lernort, Ausbilder*in), Pfad, Zoom/Verschieben, Lehrjahre einklappen, Level/Rang, Fortschritt exportieren/zurücksetzen, Profilwechsel für Trainer*innen (`/neu?profil=<id>`) |
 | `/neu/uebersicht` | Trainer-Übersicht (nur Trainer*innen) |
 | `/neu/konto` | Eigenes Passwort ändern |
+| `/neu/konten` | Konten verwalten (nur Trainer*innen): anlegen, umbenennen, Rolle, Passwort zurücksetzen, löschen |
 
 Beide Oberflächen laufen nebeneinander und nutzen **dasselbe Sitzungs-Cookie** `st_session` – wer sich auf einer
 anmeldet, ist auf der anderen angemeldet. Die Blazor-Seiten rufen die `/api`-Routen im Prozess auf
@@ -54,10 +56,10 @@ gesetzt wird. Was es in Blazor noch nicht gibt, öffnet das Menü `⋯` in der b
 (`/?open=practice|exam|report|overview|suggest|review|editor&profile=<id>`); umgekehrt führt dort
 „✨ Neue Oberfläche (Vorschau)“ nach `/neu`.
 
-Noch offen für Schritt 2b (bis dahin in der bisherigen Oberfläche): Filter (Semester, Lernort, Ausbilder*in),
-Listenansicht fürs Handy, Minimap, Pfeiltasten/Tastenkürzel, Rückgängig, Notizen & Nachweis-Links bearbeiten,
-Quelltexte (Lehrstoff/Lehrplan) aufklappen, Erfolge/Aktivität, Konten anlegen/umbenennen/löschen und Passwörter
-zurücksetzen (Trainer), Fortschritt exportieren/importieren/zurücksetzen, Einstellung „Fertige Lehrjahre einklappen“.
+Filter und Ansicht (Baum/Liste) werden wie bisher pro Gerät gespeichert (`st-filters`, `st-view`) und gelten in beiden Oberflächen.
+
+Noch offen für Schritt 2c (bis dahin in der bisherigen Oberfläche): Minimap, Pfeiltasten/Tastenkürzel, Rückgängig,
+Quelltexte (Lehrstoff/Lehrplan) aufklappen, Erfolge/Aktivität, Fortschritt importieren, Namen ändern als Lehrling.
 
 Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
 geöffnet zeigt nur einen Hinweis.
@@ -337,8 +339,8 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/dashboard.js` | Trainer-Übersicht |
 | `js/main.js` | Start, Kopfzeile, Menüs, Tastatur |
 | `SkillTree/` | ASP.NET-Core-Server (C#): `Program.cs` Start und statische Dateien, `Api/` Routen, `Data/` SQLite, `Domain/` Fragetypen, Abgleich, Standardbaum, `Infrastructure/` JSON wie JavaScript, scrypt |
-| `SkillTree/Components/` | Blazor-Seiten unter `/neu`: `Pages/Login.razor` (Anmeldung), `Pages/TreePage.razor` (Skilltree), `Pages/Dashboard.razor` (Trainer-Übersicht), `Pages/Account.razor` (Passwort), `Shared/` Kopfzeile, Seitenleiste |
-| `SkillTree/Web/` | `SessionAuth.cs` Sitzungs-Cookie → angemeldeter Benutzer, API-Aufrufe im Prozess; `TreeModel.cs` Baum, Fortschritt, XP/Rang und Layout in C# |
+| `SkillTree/Components/` | Blazor-Seiten unter `/neu`: `Pages/Login.razor` (Anmeldung), `Pages/TreePage.razor` (Skilltree, Liste, Filter), `Pages/Dashboard.razor` (Trainer-Übersicht), `Pages/Accounts.razor` (Konten), `Pages/Account.razor` (Passwort), `Shared/` Kopfzeile, Seitenleiste mit Notizen |
+| `SkillTree/Web/` | `SessionAuth.cs` Sitzungs-Cookie → angemeldeter Benutzer, API-Aufrufe im Prozess; `TreeModel.cs` Baum, Fortschritt, XP/Rang und Layout in C#; `Filters.cs` Filter nach Semester, Lernort, Ausbilder*in |
 | `js/neu.js` | Zoom/Verschieben und Design-Umschalter für die Blazor-Seiten |
 | `server.js` | Startet den bisherigen Node-Server |
 | `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Prüfungsbewertung, Editor, eingereichte Fragen |

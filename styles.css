@@ -742,3 +742,8 @@ body.auth-mode > :not(#auth):not(#toasts):not(script) { display: none !important
 .bz-page .dash th { cursor: pointer; }
 .auth-form a.linkish { text-decoration: none; }
 .auth a.tab { text-decoration: none; }
+.bz-menu-extra { display: flex; flex-direction: column; }
+.bz-card { max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 16px; display: flex; flex-direction: column; gap: 10px; }
+.bz-card h3 { margin: 0; font-size: 15px; }
+.bz-page .p-actions { margin: 0 0 14px; }
+a.btn { text-decoration: none; display: inline-block; }

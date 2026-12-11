@@ -17,13 +17,50 @@
 else
 {
   <TopBar User="Session.User" Tree="tree" Progress="progress" Profiles="profiles" ProfileId="@profileId" OnProfile="SwitchProfile" OnYear="ScrollToYear">
+    <MenuContent>
+      <div class="menu-label">Ansicht</div>
+      <label class="menu-check" title="Vollständig abgeschlossene Lehrjahre automatisch einklappen"><input type="checkbox" checked="@progress.AutoCollapse" @onchange="ToggleAutoCollapse"> Fertige Lehrjahre einklappen</label>
+      <div class="menu-label">Daten</div>
+      <button @onclick="Export">⬇ Fortschritt exportieren (.json)</button>
+      <button class="danger" @onclick="@(() => confirmReset = true)">Fortschritt zurücksetzen …</button>
+      <hr>
+    </MenuContent>
+    <ChildContent>
     <input type="search" placeholder="Suchen …" autocomplete="off" aria-label="Skills durchsuchen" @bind="query" @bind:event="oninput">
-    <div class="btn-group zoom-group">
+    <div class="menu">
+      <button class="btn" title="Nach Semester, Lernort und Ausbilder*in filtern" @onclick="@(() => filterOpen = !filterOpen)">⚲ Filter @if (filters.Active) { <span class="count-badge">@filters.Count</span> }</button>
+      @if (filterOpen)
+      {
+        <div class="menu-list pop">
+          <div class="menu-label">Zeitpunkt (Wann)</div>
+          <div class="fchips">
+            <button class="fchip @(filters.Sem == "all" ? "on" : "")" @onclick="@(() => SetFilter(() => filters.Sem = "all"))">Alle</button>
+            @foreach (var (k, l) in Filters.SemLabels) { <button class="fchip @(filters.Sem == k ? "on" : "")" @onclick="@(() => SetFilter(() => filters.Sem = k))">@l</button> }
+          </div>
+          <div class="menu-label">Lernort (Wo)</div>
+          <div class="fchips">@foreach (var w in Filters.Lernorte)
+            {
+              <button class="fchip @(filters.Wo[w] ? "on" : "")" @onclick="@(() => SetFilter(() => filters.ToggleWo(w)))">@(w == "Schule" ? "Berufsschule" : w)</button>
+            }</div>
+          <div class="menu-label">Ausbilder*in / Abteilung (Wer)</div>
+          <div class="fchips">@foreach (var w in allWer.Append("—"))
+            {
+              <button class="fchip @(filters.Wer.Contains(w) ? "on" : "")" @onclick="@(() => SetFilter(() => filters.ToggleWer(w)))">@(w == "—" ? "ohne Angabe" : w)</button>
+            }</div>
+          <p class="muted small">Skills ohne passende Anforderung werden ausgeblendet. In der Seitenleiste erscheinen nur passende Anforderungen.</p>
+          <div class="p-actions"><button class="btn small" disabled="@(!filters.Active)" @onclick="@(() => SetFilter(filters.Reset))">Filter zurücksetzen</button></div>
+        </div>
+      }
+    </div>
+    <button class="btn icon" title="@(view == "list" ? "Baumansicht" : "Listenansicht")" @onclick="ToggleView">@(view == "list" ? "🌳" : "☰")</button>
+    <div class="btn-group zoom-group" hidden="@(view == "list")">
       <button class="btn icon" title="Verkleinern" @onclick="@(() => Zoom(1 / 1.2))">−</button>
       <button class="btn icon" title="Einpassen" @onclick="Fit">⤢</button>
       <button class="btn icon" title="Vergrößern" @onclick="@(() => Zoom(1.2))">+</button>
     </div>
+    </ChildContent>
   </TopBar>
+  @if (filterOpen) { <div class="bz-menu-backdrop" @onclick="@(() => filterOpen = false)"></div> }
 
   @if (pathTo != null)
   {
@@ -32,7 +69,7 @@ else
   }
 
   <main class="stage">
-    <div class="viewport" @ref="viewportEl" @onclick="ClosePanelFromBackground">
+    <div class="viewport" hidden="@(view == "list")" @ref="viewportEl" @onclick="ClosePanelFromBackground">
       <div class="sizer" @ref="sizerEl">
         <div class="canvas" @ref="canvasEl">
           <div class="bands">
@@ -94,14 +131,65 @@ else
         </div>
       </div>
     </div>
+    @if (view == "list")
+    {
+      <div class="list-view">
+        @foreach (var yr in tree.Years)
+        {
+          var all = tree.Nodes.Where(n => n.Year == yr).ToList();
+          var ns = all.Where(Shown).OrderBy(n => tree.Tracks.FindIndex(t => t.Id == n.Track)).ToList();
+          var collapsed = progress.IsCollapsed(tree, yr);
+          var pc = progress.PctOf(all);
+          <section class="lv-year @(collapsed ? "collapsed" : "")">
+            <button class="lv-head" aria-expanded="@(collapsed ? "false" : "true")" @onclick="@(() => ToggleYear(yr))">
+              <span class="lv-caret">@(collapsed ? "▸" : "▾")</span>
+              <span class="lv-title">@yr. Lehrjahr</span>
+              <span class="lv-meta">@all.Count(progress.IsDone)/@all.Count Skills · @pc %</span>
+              <span class="bar"><span class="bar-fill" style="width:@pc%"></span></span>
+            </button>
+            @if (!collapsed)
+            {
+              <div class="lv-items">
+                @if (ns.Count == 0) { <p class="muted small lv-empty">Keine Skills für die aktuelle Suche/Filter.</p> }
+                @foreach (var n in ns)
+                {
+                  var t = tree.TrackById[n.Track];
+                  var st = progress.Status(n);
+                  var c = progress.DoneCount(n);
+                  <button class="lv-node @st @(selected == n.Id ? "selected" : "")" style="--c:@t.Color" @onclick="@(() => Open(n.Id))">
+                    <span class="mini-ring" style="--p:@Progress.Pct(c, n.Reqs.Count)">@(st == "done" ? "✓" : "")</span>
+                    <span class="lv-main"><b>@n.Title</b><small>@t.Name · @Progress.StatusText[st] · @c/@n.Reqs.Count@(progress.Practiced.ContainsKey(n.Id) ? " · 🎯 geübt" : "")</small></span>
+                    <span class="lv-arrow">›</span>
+                  </button>
+                }
+              </div>
+            }
+          </section>
+        }
+      </div>
+    }
   </main>
+
+  @if (confirmReset)
+  {
+    <div class="modal-backdrop" @onclick="@(() => confirmReset = false)">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>Fortschritt zurücksetzen</h2><button class="icon-btn" title="Schließen" @onclick="@(() => confirmReset = false)">✕</button></header>
+        <div class="modal-body">
+          <p>Alle Haken, „angeschaut“-Markierungen, Notizen und die Übungsstatistik von <b>@(profiles.FirstOrDefault(p => p.Id == profileId)?.Name ?? progress.Name)</b> werden gelöscht. Prüfungsergebnisse bleiben erhalten.</p>
+          <p class="muted small">Tipp: Vorher exportieren.</p>
+          <div class="p-actions"><button class="btn danger" @onclick="ResetProgress">Zurücksetzen</button><button class="btn" @onclick="@(() => confirmReset = false)">Abbrechen</button></div>
+        </div>
+      </div>
+    </div>
+  }
 
   @if (selected != null && tree.ById.TryGetValue(selected, out var sn))
   {
     <aside class="panel" style="--c:@tree.TrackById[sn.Track].Color">
       <button class="panel-close" title="Schließen" @onclick="ClosePanel">✕</button>
       <div class="panel-body">
-        <SkillPanel Node="sn" Tree="tree" Progress="progress" Own="Own" PathOn="pathTo == sn.Id" PathSet="pathSet" ProfileId="@profileId"
+        <SkillPanel Node="sn" Tree="tree" Progress="progress" Own="Own" Filters="filters" OnClearFilters="@(() => SetFilter(filters.Reset))" OnNote="SaveNote" PathOn="pathTo == sn.Id" PathSet="pathSet" ProfileId="@profileId"
                     OnCheck="SetChecked" OnSeen="SetSeen" OnOpen="@(id => Open(id, true))" OnPath="@(() => SetPath(pathTo == sn.Id ? null : sn.Id))" />
       </div>
     </aside>
@@ -124,7 +212,10 @@ else
     HashSet<string> pathSet = [];
     string query = "";
     ElementReference viewportEl, canvasEl, sizerEl;
-    bool needInit, needFit = true;
+    bool needInit, needFit = true, filterOpen, confirmReset;
+    Filters filters = new();
+    List<string> allWer = [];
+    string view = "tree";
     (double W, double H) lastSize;
     readonly List<Toast> toasts = [];
     CancellationTokenSource? seenCts;
@@ -144,6 +235,7 @@ else
         {
             tree = TreeModel.From((JsonObject)Session.Call("GET", "/api/tree")!["tree"]!);
             profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            allWer = Filters.AllWer(tree);
             profileId = Session.IsTrainer && profiles.Any(p => p.Id == ProfilParam) ? ProfilParam! : user.Id;
             LoadProgress();
         }
@@ -164,6 +256,15 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (layout != null && !prefsLoaded)
+        {
+            // Filter und Ansicht pro Gerät, gleiche Schlüssel wie die bisherige Oberfläche
+            prefsLoaded = true;
+            filters = Filters.FromJson(await JS.InvokeAsync<string?>("stNeu.lsGet", "st-filters"));
+            var v = await JS.InvokeAsync<string?>("stNeu.lsGet", "st-view");
+            view = v == "\"list\"" || (v == null && await JS.InvokeAsync<bool>("stNeu.narrow")) ? "list" : "tree";
+            StateHasChanged();
+        }
         if (layout == null || !needInit) return;
         needInit = false;
         await JS.InvokeVoidAsync("stNeu.syncTop");
@@ -276,7 +377,48 @@ else
             n.Reqs.Any(r => r.T.ToLowerInvariant().Contains(q) || (r.Wer ?? "").ToLowerInvariant().Contains(q) ||
                 (progress!.Notes.TryGetValue(r.Id, out var note) && note.Text.ToLowerInvariant().Contains(q)));
     }
-    bool Shown(SkillNode n) => (query.Trim() == "" || SearchMatch(n)) && (pathTo == null || InPath(n.Id));
+    bool Shown(SkillNode n) => (query.Trim() == "" || SearchMatch(n)) && filters.NodeMatch(n) && (pathTo == null || InPath(n.Id));
+    bool prefsLoaded;
+
+    async Task SetFilter(Action change)
+    {
+        change();
+        await JS.InvokeVoidAsync("stNeu.lsSet", "st-filters", filters.ToJson());
+    }
+
+    async Task ToggleView()
+    {
+        view = view == "list" ? "tree" : "list";
+        await JS.InvokeVoidAsync("stNeu.lsSet", "st-view", $"\"{view}\"");
+        if (view == "tree") needInit = needFit = true;
+    }
+
+    void ToggleAutoCollapse(ChangeEventArgs e)
+    {
+        progress!.AutoCollapse = e.Value is true;
+        SaveSettings();
+    }
+
+    // Notiz & Nachweis-Links einer Anforderung speichern (leer = löschen)
+    void SaveNote((string ReqId, string Text, List<Resource> Links) a)
+    {
+        var links = new JsonArray(a.Links.Select(l => (JsonNode)new JsonObject { ["label"] = l.Title, ["url"] = l.Url }).ToArray());
+        Patch(new JsonObject { ["notes"] = new JsonObject { ["upsert"] = new JsonObject { [a.ReqId] = new JsonObject { ["text"] = a.Text, ["links"] = links } } } });
+    }
+
+    async Task Export()
+    {
+        var data = Session.Call("GET", "/api/progress/" + Uri.EscapeDataString(profileId));
+        var name = (profiles.FirstOrDefault(p => p.Id == profileId)?.Name ?? "profil").Replace(' ', '_');
+        await JS.InvokeVoidAsync("stNeu.download", $"skilltree-{name}-{DateTime.Now:yyyy-MM-dd}.json", data?.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }) ?? "{}");
+    }
+
+    void ResetProgress()
+    {
+        confirmReset = false;
+        try { Session.Call("DELETE", "/api/progress/" + Uri.EscapeDataString(profileId)); LoadProgress(); ShowToast("🗑", "Fortschritt zurückgesetzt", ""); }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+    }
 
     // ── Profile & Ansicht ──
     async Task SwitchProfile(string id)

@@ -1,0 +1,170 @@
+@page "/neu/konten"
+@rendermode Modes.Server
+@* Konten verwalten (nur Trainer*innen; wie die Konto-Dialoge in js/auth.js und das Profil-Menü in js/main.js):
+   anlegen, umbenennen, Rolle ändern, Passwort zurücksetzen, löschen. Die Rechte prüfen die API-Routen. *@
+@inject Session Session
+@inject NavigationManager Nav
+
+<PageTitle>Konten · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="Konten verwalten"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (Session.User == null)
+{
+  <AuthCard><p class="muted small">Lade Konten …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User.Id" />
+  <main class="bz-page">
+    <h2>👤 Konten verwalten</h2>
+    <p class="muted">@profiles.Count Konten · Lehrlinge können sich auch selbst über „Neu hier?“ registrieren.</p>
+    <div class="p-actions"><button class="btn primary" @onclick="@(() => Start("create", null))">＋ Konto anlegen</button></div>
+
+    @if (mode != null)
+    {
+      <form class="form bz-card" @onsubmit="Submit" @onsubmit:preventDefault novalidate>
+        @if (mode == "create")
+        {
+          <h3>＋ Konto anlegen</h3>
+          <label class="f">Name<input maxlength="80" minlength="2" placeholder="z. B. Vorname Nachname" @bind="name" @bind:event="oninput"></label>
+          <label class="f">Rolle<select @bind="role"><option value="lehrling">Lehrling</option><option value="trainer">Trainer*in</option></select></label>
+          <label class="f">Anfangs-Passwort (mind. 6 Zeichen)<input type="password" autocomplete="new-password" @bind="password" @bind:event="oninput"></label>
+          <label class="f">Passwort wiederholen<input type="password" autocomplete="new-password" @bind="password2" @bind:event="oninput"></label>
+          <p class="muted small">Gib das Passwort an die Person weiter – sie kann es danach selbst ändern.</p>
+        }
+        else if (mode == "password")
+        {
+          <h3>🔑 Passwort für „@target!.Name“ festlegen</h3>
+          <p class="muted small">@target.Name meldet sich danach mit dem neuen Passwort an. Bestehende Anmeldungen dieses Kontos werden beendet.</p>
+          <label class="f">Neues Passwort (mind. 6 Zeichen)<input type="password" autocomplete="new-password" @bind="password" @bind:event="oninput"></label>
+          <label class="f">Passwort wiederholen<input type="password" autocomplete="new-password" @bind="password2" @bind:event="oninput"></label>
+        }
+        else if (mode == "rename")
+        {
+          <h3>✏️ „@target!.Name“ umbenennen</h3>
+          <label class="f">Neuer Name<input maxlength="80" minlength="2" @bind="name" @bind:event="oninput"></label>
+        }
+        else if (mode == "delete")
+        {
+          <h3>🗑 „@target!.Name“ löschen</h3>
+          <p class="small">Das Konto und sein gesamter Fortschritt werden gelöscht. Vorher wird automatisch eine Sicherung der Datenbank angelegt.</p>
+        }
+        @if (formError != null) { <div class="auth-error err small">@formError</div> }
+        <div class="p-actions">
+          <button class="btn @(mode == "delete" ? "danger" : "primary")" type="submit">@(mode == "delete" ? "Endgültig löschen" : "Speichern")</button>
+          <button class="btn" type="button" @onclick="@(() => mode = null)">Abbrechen</button>
+        </div>
+      </form>
+    }
+
+    <div class="dash-scroll"><table class="dash">
+      <thead><tr><th>Name</th><th>Rolle</th><th>Passwort</th><th>Zuletzt geändert</th><th></th></tr></thead>
+      <tbody>
+        @foreach (var p in profiles.OrderBy(p => p.Role == "trainer" ? 0 : 1).ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+          var self = p.Id == Session.User.Id;
+          <tr>
+            <td class="name"><b>@p.Name</b>@if (self) { <span class="chip">du</span> }</td>
+            <td>
+              @if (self) { <span>Trainer*in</span> }
+              else
+              {
+                <select value="@p.Role" @onchange="@(e => SetRole(p, e.Value as string))" aria-label="Rolle">
+                  <option value="lehrling">Lehrling</option><option value="trainer">Trainer*in</option>
+                </select>
+              }
+            </td>
+            <td>@(p.HasPassword ? "✓" : "– noch keins")</td>
+            <td>@Date(p.UpdatedAt)</td>
+            <td class="actions">
+              @if (p.Role == "lehrling") { <a class="btn small" href="/neu?profil=@Uri.EscapeDataString(p.Id)">Fortschritt</a> }
+              <button class="btn small" @onclick="@(() => Start("rename", p))">Umbenennen</button>
+              @if (self) { <a class="btn small" href="/neu/konto">🔑 Passwort</a> }
+              else
+              {
+                <button class="btn small" @onclick="@(() => Start("password", p))">🔑 Passwort</button>
+                <button class="btn small danger" @onclick="@(() => Start("delete", p))">Löschen</button>
+              }
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table></div>
+  </main>
+  <div class="toasts" aria-live="polite">@if (toast != null) { <div class="toast"><span class="ic">✓</span><span>@toast</span></div> }</div>
+}
+
+@code {
+    List<ProfileInfo> profiles = [];
+    string? error, formError, mode, toast;
+    ProfileInfo? target;
+    string name = "", role = "lehrling", password = "", password2 = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        if (!Session.IsTrainer) { error = "Konten verwalten ist nur für Trainer*innen."; return; }
+        Reload();
+    }
+
+    void Reload() => profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+
+    static string Date(string? iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+            ? d.ToLocalTime().ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture) : "–";
+
+    void Start(string m, ProfileInfo? p)
+    {
+        mode = m; target = p; formError = null;
+        name = m == "rename" ? p!.Name : "";
+        role = "lehrling"; password = password2 = "";
+    }
+
+    void Submit()
+    {
+        formError = null;
+        if ((mode == "create" || mode == "password") && password != password2) { formError = "Die Passwörter stimmen nicht überein"; return; }
+        try
+        {
+            switch (mode)
+            {
+                case "create":
+                    var created = Session.Call("POST", "/api/accounts", new JsonObject { ["name"] = name, ["password"] = password, ["role"] = role });
+                    Done($"Konto „{(string?)created?["name"]}“ angelegt ({(role == "trainer" ? "Trainer*in" : "Lehrling")})");
+                    break;
+                case "password":
+                    Session.Call("PATCH", "/api/accounts/" + Uri.EscapeDataString(target!.Id), new JsonObject { ["password"] = password });
+                    Done($"Neues Passwort für {target.Name} gespeichert");
+                    break;
+                case "rename":
+                    Session.Call("PATCH", "/api/profiles/" + Uri.EscapeDataString(target!.Id), new JsonObject { ["name"] = name });
+                    Done("Umbenannt");
+                    break;
+                case "delete":
+                    Session.Call("DELETE", "/api/profiles/" + Uri.EscapeDataString(target!.Id));
+                    Done($"Konto „{target.Name}“ gelöscht");
+                    break;
+            }
+        }
+        catch (ApiError e) { formError = e.Message; }
+    }
+
+    void SetRole(ProfileInfo p, string? r)
+    {
+        try { Session.Call("PATCH", "/api/accounts/" + Uri.EscapeDataString(p.Id), new JsonObject { ["role"] = r }); Done($"Rolle von {p.Name} geändert"); }
+        catch (ApiError e) { toast = e.Message; Reload(); }
+    }
+
+    void Done(string msg)
+    {
+        mode = null; password = password2 = "";
+        toast = msg;
+        Reload();
+        var t = msg;
+        _ = Task.Delay(3600).ContinueWith(_ => InvokeAsync(() => { if (toast == t) { toast = null; StateHasChanged(); } }), TaskScheduler.Default);
+    }
+}
