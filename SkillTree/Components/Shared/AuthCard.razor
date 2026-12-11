@@ -1,0 +1,13 @@
+@* Karte im Stil der Anmeldung (wie js/auth.js) *@
+<div id="auth" class="auth">
+  <div class="auth-card">
+    <div class="auth-brand"><div class="brand-mark">★</div><div><h1>Skilltree</h1><p class="muted small">Applikationsentwicklung · Lj 1–4</p></div></div>
+    @if (Title != null) { <h2 class="auth-title">@Title</h2> }
+    @ChildContent
+  </div>
+</div>
+
+@code {
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

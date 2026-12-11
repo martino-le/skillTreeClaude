@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="/" />
+  <title>Skilltree Applikationsentwicklung</title>
+  <script>
+    // Theme vor dem ersten Zeichnen setzen (wie index.html, gleicher Schlüssel st-theme)
+    (function () {
+      var t = null;
+      try { t = JSON.parse(localStorage.getItem("st-theme")); } catch (e) {}
+      if (t !== "light" && t !== "dark") t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+  <HeadOutlet />
+</head>
+<body>
+  <Routes />
+  <script src="/js/neu.js"></script>
+  <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

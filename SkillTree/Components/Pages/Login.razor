@@ -1,0 +1,107 @@
+@page "/neu/anmelden"
+@* Anmeldung, Registrierung und Einrichten des ersten Trainer-Kontos (wie js/auth.js).
+   Statisch gerendert (Formular-POST), damit das Sitzungs-Cookie st_session per HTTP-Antwort gesetzt werden kann. *@
+@inject ApiHandler Api
+@inject Store Store
+@inject NavigationManager Nav
+
+<PageTitle>Anmelden · Skilltree</PageTitle>
+
+<AuthCard>
+  <nav class="tabs">
+    <a class="tab @(tab == "login" ? "active" : "")" href="/neu/anmelden">Anmelden</a>
+    <a class="tab @(tab == "register" ? "active" : "")" href="/neu/anmelden?tab=register">Neu hier?</a>
+    @if (!trainerExists) { <a class="tab @(tab == "setup" ? "active" : "")" href="/neu/anmelden?tab=setup">Trainer-Konto einrichten</a> }
+  </nav>
+  <form class="form auth-form" method="post" @formname="auth" @onsubmit="Submit" novalidate>
+    <AntiforgeryToken />
+    @if (tab == "login" && claim != null)
+    {
+      <p class="small">Für <b>@claim</b> wurde noch kein Passwort festgelegt. Lege jetzt eines fest – damit meldest du dich ab sofort an.</p>
+      <input type="hidden" name="Name" value="@claim">
+      <input type="hidden" name="Claim" value="1">
+      <label class="f">Neues Passwort (mind. 6 Zeichen)<input name="Password" type="password" autocomplete="new-password" minlength="6" required autofocus></label>
+      <label class="f">Passwort wiederholen<input name="Password2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <button class="btn primary" type="submit">Passwort festlegen &amp; anmelden</button>
+      <a class="linkish" href="/neu/anmelden">← Zurück</a>
+    }
+    else if (tab == "login")
+    {
+      <label class="f">Name<input name="Name" value="@Name" autocomplete="username" maxlength="80" required autofocus></label>
+      <label class="f">Passwort<input name="Password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit">Anmelden</button>
+    }
+    else if (tab == "register")
+    {
+      <p class="muted small">Lege dein Lehrlings-Konto an. Jeder Name kann nur einmal vergeben werden.</p>
+      <label class="f">Dein Name<input name="Name" value="@Name" autocomplete="username" maxlength="80" minlength="2" placeholder="z. B. Vorname Nachname" required autofocus></label>
+      <label class="f">Passwort (mind. 6 Zeichen)<input name="Password" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label class="f">Passwort wiederholen<input name="Password2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <button class="btn primary" type="submit">Konto anlegen</button>
+      <p class="muted small">Trainer-Konten legt eine Ausbilder*in für dich an.</p>
+    }
+    else
+    {
+      <p class="small">Es gibt noch kein Trainer-Konto. Das erste Trainer-Konto kann hier eingerichtet werden@(pinSet ? " – dafür ist die bisherige Trainer-PIN nötig" : ""). Weitere Konten legst du danach in der bisherigen Oberfläche im Profil-Menü an.</p>
+      <label class="f">Name<input name="Name" value="@Name" autocomplete="username" maxlength="80" minlength="2" required autofocus></label>
+      <label class="f">Passwort (mind. 6 Zeichen)<input name="Password" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label class="f">Passwort wiederholen<input name="Password2" type="password" autocomplete="new-password" minlength="6" required></label>
+      @if (pinSet) { <label class="f">Bisherige Trainer-PIN<input name="Pin" type="password" autocomplete="off" required></label> }
+      <button class="btn primary" type="submit">Trainer-Konto einrichten</button>
+    }
+    @if (error != null) { <div class="auth-error err small">@error</div> }
+  </form>
+  <p class="muted small">Neue Oberfläche (Vorschau) · <a href="/">Zur bisherigen Oberfläche</a></p>
+</AuthCard>
+
+@code {
+    [CascadingParameter] HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromQuery(Name = "tab")] string? Tab { get; set; }
+    [SupplyParameterFromForm] string? Name { get; set; }
+    [SupplyParameterFromForm] string? Password { get; set; }
+    [SupplyParameterFromForm] string? Password2 { get; set; }
+    [SupplyParameterFromForm] string? Pin { get; set; }
+    [SupplyParameterFromForm] string? Claim { get; set; }
+
+    string tab = "login";
+    string? claim, error;
+    bool trainerExists = true, pinSet;
+
+    protected override void OnInitialized()
+    {
+        JsonNode? setup;
+        lock (Store.Db.Lock) setup = Api.HandleAs("GET", "/api/session", null, "", () => null).Body?["setup"];
+        trainerExists = setup?["trainerExists"]?.GetValue<bool>() ?? true;
+        pinSet = setup?["pinSet"]?.GetValue<bool>() ?? false;
+        tab = Tab switch { "register" => "register", "login" => "login", "setup" when !trainerExists => "setup", _ => trainerExists ? "login" : "setup" };
+        if (Claim == "1") claim = Name?.Trim();
+        // Schon angemeldet → direkt zum Skilltree
+        if (HttpMethods.IsGet(HttpContext.Request.Method) && HttpContext.User.Identity?.IsAuthenticated == true) Nav.NavigateTo("/neu");
+    }
+
+    void Submit()
+    {
+        var name = Name ?? "";
+        if (name.Trim().Length < (tab == "login" ? 1 : 2)) { error = "Bitte einen Namen eingeben"; return; }
+        if (string.IsNullOrEmpty(Password)) { error = "Bitte ein Passwort eingeben"; return; }
+        if ((tab != "login" || claim != null) && Password != Password2) { error = "Die Passwörter stimmen nicht überein"; return; }
+        var body = new JsonObject { ["name"] = name, ["password"] = Password };
+        var path = "/api/login";
+        if (tab == "login") body["claim"] = claim != null;
+        else if (tab == "register") path = "/api/register";
+        else { path = "/api/setup-trainer"; body["pin"] = Pin ?? ""; }
+        ApiResult r;
+        try
+        {
+            lock (Store.Db.Lock) r = Api.HandleAs("POST", path, null, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?", () => body);
+        }
+        catch (ApiError e)
+        {
+            if (tab == "login" && claim == null && e.Extra?["needsPassword"] != null) { claim = name.Trim(); return; }
+            error = e.Message;
+            return;
+        }
+        if (r.SetCookie != null) HttpContext.Response.Headers.Append("Set-Cookie", r.SetCookie);
+        Nav.NavigateTo("/neu");
+    }
+}

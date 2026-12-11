@@ -1,5 +1,6 @@
 // Skilltree-Server (ASP.NET Core): liefert die Website aus und speichert alles in data/skilltree.db (SQLite).
-// Ersetzt server.js (Node) – gleiche API, gleiche Datenbank, die Oberfläche (index.html, js/*.js) bleibt unverändert.
+// Ersetzt server.js (Node) – gleiche API, gleiche Datenbank. Die bisherige Oberfläche (index.html, js/*.js) läuft unter /,
+// die neuen Blazor-Seiten (Components/) unter /neu – beide mit demselben Sitzungs-Cookie.
 //
 // Start:  dotnet run --project SkillTree
 // Optional:  --port 3000   --data <Ordner>   --root <Projektordner>
@@ -9,6 +10,9 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Authentication;
+using SkillTree.Components;
+using SkillTree.Web;
 using SkillTree.Api;
 using SkillTree.Data;
 using SkillTree.Domain;
@@ -46,10 +50,21 @@ catch (Exception e) { Log("Abgleich der Standardfragen fehlgeschlagen: " + e.Mes
 
 var api = new ApiHandler(store, dataDir, trainerPin);
 
-var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = root });
+// wwwroot liegt beim Programm (veröffentlicht: _framework/blazor.web.js); beim Start aus dem Build-Ordner
+// liefert UseStaticWebAssets die Dateien der Pakete (Inhaltsordner ist der Projektordner, nicht SkillTree/)
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = [], ContentRootPath = root, WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot") });
+builder.WebHost.UseStaticWebAssets();
 builder.Logging.ClearProviders();
 builder.WebHost.UseUrls($"http://{host}:{port}");
 builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
+builder.Services.AddSingleton(store);
+builder.Services.AddSingleton(api);
+builder.Services.AddAuthentication(SessionAuthHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, SessionAuthHandler>(SessionAuthHandler.SchemeName, null);
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<Session>();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 var app = builder.Build();
 
 // Nur diese Dateien werden ausgeliefert – content.js, exam-questions.js und skills.js (mit Lösungen) bleiben am Server
@@ -60,7 +75,7 @@ var types = new Dictionary<string, string>
     [".css"] = "text/css; charset=utf-8", [".json"] = "application/json; charset=utf-8"
 };
 
-app.Run(async ctx =>
+app.Use(async (ctx, next) =>
 {
     var res = ctx.Response;
     res.Headers.CacheControl = "no-store";
@@ -107,7 +122,8 @@ app.Run(async ctx =>
             return;
         }
         var file = p == "/" ? "/index.html" : p;
-        if (ctx.Request.Method != "GET" || !staticRe.IsMatch(file)) { await Send(404, "Not found", "text/plain"); return; }
+        // Alles andere (Blazor-Seiten unter /neu, _framework, _blazor) übernimmt das Routing von ASP.NET Core
+        if (ctx.Request.Method != "GET" || !staticRe.IsMatch(file)) { await next(); return; }
         var full = Path.Combine(root, file.TrimStart('/'));
         if (!File.Exists(full)) { await Send(404, "Not found", "text/plain"); return; }
         res.StatusCode = 200;
@@ -126,6 +142,18 @@ app.Run(async ctx =>
         if (!res.HasStarted) await Send(500, Js.Stringify(new JsonObject { ["error"] = "Interner Fehler" }), types[".json"]);
     }
 });
+
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.MapStaticAssets();
+// Abmelden der neuen Oberfläche: Cookie löschen (wie POST /api/logout)
+app.MapPost("/neu/abmelden", (HttpContext ctx) =>
+{
+    ctx.Response.Headers.SetCookie = $"{ApiHandler.Cookie}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0";
+    return Results.Redirect("/neu/anmelden");
+}).DisableAntiforgery();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 // Tägliche Sicherung der Datenbank
 Timer? timer = null;

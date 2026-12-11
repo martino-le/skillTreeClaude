@@ -727,3 +727,18 @@ body.auth-mode > :not(#auth):not(#toasts):not(script) { display: none !important
 .pr-move { display: block; margin-top: 4px; font-weight: 600; }
 .pr-summary { margin: 12px 0 4px; }
 .fchip .ex-diff { margin-left: 0; letter-spacing: 1px; font-size: 10px; }
+
+/* ── Neue Oberfläche (Blazor, /neu) ──────────────────────── */
+.menu-list a, .menu-list form button {
+  background: none; border: 0; text-align: left; padding: 7px 10px; border-radius: 6px; cursor: pointer;
+  color: inherit; text-decoration: none; display: flex; gap: 10px; align-items: center; width: 100%;
+}
+.menu-list a:hover, .menu-list form button:hover { background: var(--surface-2); }
+.menu-list form { margin: 0; }
+.bz-topbar { position: relative; }
+.bz-menu-backdrop { position: fixed; inset: 0; z-index: 19; }
+.bz-page { flex: 1; overflow: auto; padding: 18px 22px 40px; }
+.bz-page h2 { margin: 0 0 6px; font-size: 20px; }
+.bz-page .dash th { cursor: pointer; }
+.auth-form a.linkish { text-decoration: none; }
+.auth a.tab { text-decoration: none; }
