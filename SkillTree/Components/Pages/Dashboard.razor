@@ -1,0 +1,124 @@
+@page "/neu/uebersicht"
+@rendermode Modes.Server
+@* Trainer-Übersicht (wie js/dashboard.js): Fortschritt aller Lehrlinge je Lehrjahr und Bereich, sortierbar. *@
+@inject Session Session
+@inject NavigationManager Nav
+
+<PageTitle>Trainer-Übersicht · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="Trainer-Übersicht"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null)
+{
+  <AuthCard><p class="muted small">Lade Profile …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page">
+    <h2>👥 Trainer-Übersicht</h2>
+    <p class="muted">@rows.Count Lehrling@(rows.Count == 1 ? "" : "e") · Prozentwerte = abgehakte Anforderungen. Spaltenköpfe zum Sortieren anklicken.</p>
+    <div class="dash-scroll"><table class="dash">
+      <thead><tr>
+        @Th("name", "Lehrling", null)@Th("xp", "Rang / XP", null)@Th("total", "Gesamt", null)
+        @foreach (var y in tree.Years) { @Th("y" + y, $"{y}. Lj", $"{y}. Lehrjahr") }
+        @foreach (var t in tree.Tracks) { @Th("t:" + t.Id, null, t.Name, t) }
+        @Th("mastered", "Skills", null)@Th("week", "7 Tage", "Abgehakte Anforderungen in den letzten 7 Tagen")@Th("last", "Zuletzt aktiv", null)
+        <th></th>
+      </tr></thead>
+      <tbody>
+        @foreach (var r in Sorted())
+        {
+          <tr>
+            <td class="name"><b>@r.Name</b></td>
+            <td>@r.Rank.Icon Lv @r.Level<small class="muted"> · @r.Xp XP</small></td>
+            @Cell(r.Total)
+            @foreach (var y in tree.Years) { @Cell(r.Years[y]) }
+            @foreach (var t in tree.Tracks) { @Cell(r.Tracks[t.Id]) }
+            <td>@r.Mastered/@tree.Nodes.Count</td>
+            <td>@r.Week</td>
+            <td>@(r.Last ?? "–")</td>
+            <td class="actions"><a class="btn small" href="/neu?profil=@Uri.EscapeDataString(r.Id)">Öffnen</a>
+              <a class="btn small" href="/?open=report&profile=@Uri.EscapeDataString(r.Id)" title="Ausbildungsnachweis (bisherige Oberfläche)">📄</a></td>
+          </tr>
+        }
+      </tbody>
+      @if (rows.Count > 1)
+      {
+        <tfoot><tr><td><b>Durchschnitt</b></td><td></td>@Cell(Avg(r => r.Total))
+          @foreach (var y in tree.Years) { @Cell(Avg(r => r.Years[y])) }
+          @foreach (var t in tree.Tracks) { @Cell(Avg(r => r.Tracks[t.Id])) }
+          <td colspan="4"></td></tr></tfoot>
+      }
+    </table></div>
+    @if (rows.Count < 2)
+    {
+      <p class="muted small">Tipp: Lehrlinge registrieren sich selbst über „Neu hier?“ – oder du legst Konten in der bisherigen Oberfläche über das Profil-Menü an.</p>
+    }
+  </main>
+}
+
+@code {
+    sealed record Row(string Id, string Name, int Total, Dictionary<int, int> Years, Dictionary<string, int> Tracks, int Mastered,
+        int Xp, int Level, Progress.Rank Rank, string? Last, string? LastIso, int Week);
+
+    TreeModel? tree;
+    List<ProfileInfo> profiles = [];
+    List<Row> rows = [];
+    string? error;
+    string sortKey = "name";
+    int sortDir = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        try
+        {
+            var all = Session.Call("GET", "/api/progress-all");   // nur für Trainer*innen (sonst 403)
+            tree = TreeModel.From((JsonObject)Session.Call("GET", "/api/tree")!["tree"]!);
+            profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            var weekAgo = DateTimeOffset.UtcNow.AddDays(-7);
+            foreach (var p in (all?["profiles"] as JsonArray ?? []).OfType<JsonObject>())
+            {
+                if (p["data"] == null) continue;
+                var s = Progress.From(p["data"]);
+                var lv = s.Level(tree);
+                var last = s.LastChecked;
+                rows.Add(new Row((string?)p["id"] ?? "", (string?)p["name"] ?? "", s.PctOf(tree.Nodes),
+                    tree.Years.ToDictionary(y => y, y => s.PctOf(tree.Nodes.Where(n => n.Year == y))),
+                    tree.Tracks.ToDictionary(t => t.Id, t => s.PctOf(tree.Nodes.Where(n => n.Track == t.Id))),
+                    tree.Nodes.Count(s.IsDone), lv.Xp, lv.Level, s.RankOf(tree),
+                    last != null && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("dd.MM.yyyy") : null,
+                    last,
+                    s.Checked.Values.Count(v => DateTimeOffset.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var x) && x > weekAgo)));
+            }
+        }
+        catch (ApiError e) { error = e.Status == 403 ? "Die Trainer-Übersicht ist nur für Trainer*innen." : "Fehler beim Laden: " + e.Message; }
+    }
+
+    IComparable Val(Row r) => sortKey switch
+    {
+        "name" => r.Name.ToLowerInvariant(),
+        "xp" => r.Xp, "total" => r.Total, "mastered" => r.Mastered, "week" => r.Week, "last" => r.LastIso ?? "",
+        _ when sortKey.StartsWith("t:") => r.Tracks[sortKey[2..]],
+        _ => r.Years[int.Parse(sortKey[1..])]
+    };
+    IEnumerable<Row> Sorted() => sortDir > 0 ? rows.OrderBy(Val) : rows.OrderByDescending(Val);
+    int Avg(Func<Row, int> f) => rows.Count == 0 ? 0 : (int)Math.Round(rows.Average(f), MidpointRounding.AwayFromZero);
+
+    void Sort(string k)
+    {
+        if (sortKey == k) sortDir = -sortDir; else { sortKey = k; sortDir = k == "name" ? 1 : -1; }
+    }
+
+    RenderFragment Th(string k, string? label, string? title, Track? t = null) => __builder =>
+    {
+        <th title="@(title ?? label)" class="@(sortKey == k ? (sortDir > 0 ? "asc" : "desc") : "")" @onclick="@(() => Sort(k))">
+          @if (t != null) { <span class="ti" style="background:@t.Color">@t.Icon</span> } else { @label }
+        </th>
+    };
+    static RenderFragment Cell(int v) => __builder => { <td class="hm-cell" style="--v:@v"><span>@v %</span></td> };
+}

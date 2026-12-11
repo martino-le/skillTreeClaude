@@ -1,0 +1,139 @@
+@* Kopfzeile der neuen Oberfläche (wie header.topbar in index.html und renderHeader in js/main.js) *@
+@inject IJSRuntime JS
+
+<header class="topbar bz-topbar">
+  <a class="brand" href="/neu" title="Zur Skill-Übersicht">
+    <div class="brand-mark">★</div>
+    <div class="brand-text"><h1>Skilltree</h1><p class="sub">Applikationsentwicklung · Lj 1–4</p></div>
+  </a>
+
+  <div class="menu profile">
+    <button class="btn profile-btn @(viewingOther ? "viewing-other" : "")" title="Profil" @onclick="@(() => Toggle("profile"))">👤 <span>@ProfileName</span> ▾</button>
+    @if (open == "profile")
+    {
+      <div class="menu-list">
+        <div class="menu-label">Angemeldet als</div>
+        <div class="menu-user">@(trainer ? "🎓" : "🧑‍💻") <b>@User?.Name</b> <span class="chip">@(trainer ? "Trainer*in" : "Lehrling")</span></div>
+        @if (trainer && OnProfile.HasDelegate)
+        {
+          var lehrlinge = Profiles.Where(p => p.Role == "lehrling").ToList();
+          <hr><div class="menu-label">Fortschritt ansehen</div>
+          @if (lehrlinge.Count == 0) { <p class="menu-hint muted small">Noch keine Lehrlinge.</p> }
+          @foreach (var p in lehrlinge)
+          {
+            <button class="@(p.Id == ProfileId ? "current" : "")" @onclick="@(() => Pick(p.Id))">@(p.Id == ProfileId ? "✓ " : "")@p.Name@if (!p.HasPassword) { <span class="muted small" title="Hat sich noch nie angemeldet"> · ohne Passwort</span> }</button>
+          }
+          <button class="@(User?.Id == ProfileId ? "current" : "")" @onclick="@(() => Pick(User!.Id))">@(User?.Id == ProfileId ? "✓ " : "")Eigenes Profil</button>
+        }
+        <hr>
+        <a href="/neu/konto">🔑 Eigenes Passwort ändern</a>
+        <form method="post" action="/neu/abmelden"><button type="submit">⎋ Abmelden</button></form>
+      </div>
+    }
+  </div>
+
+  @if (Tree != null && Progress != null)
+  {
+    var lv = Progress.Level(Tree);
+    var rk = Progress.RankOf(Tree);
+    var start = 50 * lv.Level * (lv.Level - 1);
+    <div class="rank-widget" title="Level und Rang">
+      <span class="rw-icon">@rk.Icon</span>
+      <span class="rw-text"><b>Lv @lv.Level</b> · @rk.Name
+        <span class="rw-bar"><i style="width:@(Progress.Pct(lv.Xp - start, lv.Next - start))%"></i></span>
+        <small>@lv.Xp XP · noch @(lv.Next - lv.Xp) bis Lv @(lv.Level + 1)</small></span>
+    </div>
+
+    var done = Tree.Nodes.Sum(Progress.DoneCount);
+    <div class="overall" title="Gesamtfortschritt">
+      <div class="overall-top">
+        <span>@Progress.Pct(done, Tree.TotalReqs) %</span>
+        <span class="muted">@done/@Tree.TotalReqs Anforderungen · @Tree.Nodes.Count(Progress.IsDone)/@Tree.Nodes.Count Skills</span>
+      </div>
+      <div class="bar"><div class="bar-fill" style="width:@(Progress.Pct(done, Tree.TotalReqs))%"></div></div>
+      <div class="year-bars" style="grid-template-columns:repeat(@Tree.Years.Count, 1fr)">
+        @foreach (var y in Tree.Years)
+        {
+          var ns = Tree.Nodes.Where(n => n.Year == y).ToList();
+          var pc = Progress.PctOf(ns);
+          <button class="year-bar @(Progress.YearDone(Tree, y) ? "done" : "")" title="Zum @y. Lehrjahr springen" @onclick="@(() => OnYear.InvokeAsync(y))">
+            <span><b>@y. Lj</b><i>@pc %</i></span><div class="bar"><div class="bar-fill" style="width:@pc%"></div></div></button>
+        }
+      </div>
+    </div>
+  }
+
+  <div class="tools">
+    @ChildContent
+    <button class="btn icon" title="Design wechseln" @onclick="Theme">@(theme == "light" ? "☀️" : "🌙")</button>
+    <div class="menu">
+      <button class="btn icon" title="Menü" @onclick="@(() => Toggle("menu"))">⋯</button>
+      @if (open == "menu")
+      {
+        <div class="menu-list">
+          <div class="menu-label">Neue Oberfläche (Vorschau)</div>
+          <a href="/neu@(viewingOther ? "?profil=" + Uri.EscapeDataString(ProfileId) : "")">🌳 Skilltree</a>
+          @if (trainer) { <a href="/neu/uebersicht">👥 Trainer-Übersicht</a> }
+          <hr>
+          <div class="menu-label">Bisherige Oberfläche</div>
+          <a href="@Old("overview")">🏅 Übersicht, Erfolge &amp; Aktivität</a>
+          @if (!viewingOther)
+          {
+            <a href="@Old("exam")">📝 Semesterprüfungen</a>
+            <a href="@Old("practice")">🎯 Üben</a>
+          }
+          <a href="@Old("report")">📄 Ausbildungsnachweis</a>
+          @if (trainer)
+          {
+            <a href="@Old("review")">📥 Eingereichte Fragen prüfen</a>
+            <a href="@Old("editor")">✏️ Skilltree bearbeiten</a>
+          }
+          else
+          {
+            <a href="@Old("suggest")">✍️ Eigene Frage einreichen …</a>
+          }
+          <a href="@Old(null)">↩ Alles in der bisherigen Oberfläche</a>
+        </div>
+      }
+    </div>
+  </div>
+</header>
+
+@if (open != null) { <div class="bz-menu-backdrop" @onclick="@(() => open = null)"></div> }
+
+@code {
+    [Parameter] public SessionUser? User { get; set; }
+    [Parameter] public TreeModel? Tree { get; set; }
+    [Parameter] public Progress? Progress { get; set; }
+    [Parameter] public List<ProfileInfo> Profiles { get; set; } = [];
+    [Parameter] public string ProfileId { get; set; } = "";
+    [Parameter] public EventCallback<string> OnProfile { get; set; }
+    [Parameter] public EventCallback<int> OnYear { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    string? open;
+    string theme = "dark";
+    bool trainer => User?.Role == "trainer";
+    bool viewingOther => User != null && ProfileId != "" && ProfileId != User.Id;
+    string ProfileName => Profiles.FirstOrDefault(p => p.Id == ProfileId)?.Name ?? User?.Name ?? "…";
+
+    // Link in die bisherige Oberfläche: ?open=<Menüpunkt>&profile=<angesehenes Profil> (siehe js/main.js)
+    string Old(string? act)
+    {
+        var q = new List<string>();
+        if (act != null) q.Add("open=" + act);
+        if (trainer && ProfileId != "") q.Add("profile=" + Uri.EscapeDataString(ProfileId));
+        return "/" + (q.Count > 0 ? "?" + string.Join("&", q) : "");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        theme = await JS.InvokeAsync<string>("stNeu.currentTheme");
+        StateHasChanged();
+    }
+
+    void Toggle(string m) => open = open == m ? null : m;
+    async Task Pick(string id) { open = null; await OnProfile.InvokeAsync(id); }
+    async Task Theme() => theme = await JS.InvokeAsync<string>("stNeu.theme");
+}

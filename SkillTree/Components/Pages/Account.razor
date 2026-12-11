@@ -1,0 +1,64 @@
+@page "/neu/konto"
+@* Eigenes Passwort ändern (wie changeOwnPassword in js/auth.js). Statisch gerendert, weil danach ein neues
+   Sitzungs-Cookie gesetzt wird (die Passwort-Version steckt im Cookie). *@
+@inject ApiHandler Api
+@inject Store Store
+@inject NavigationManager Nav
+
+<PageTitle>Passwort ändern · Skilltree</PageTitle>
+
+<AuthCard Title="🔑 Eigenes Passwort ändern">
+  @if (user == null)
+  {
+    <p class="small">Bitte zuerst <a href="/neu/anmelden">anmelden</a>.</p>
+  }
+  else if (done)
+  {
+    <p class="small ok">Passwort geändert.</p>
+    <p class="small"><a class="btn primary" href="/neu">Zum Skilltree</a></p>
+  }
+  else
+  {
+    <p class="muted small">Angemeldet als <b>@user.Name</b></p>
+    <form class="form auth-form" method="post" @formname="pw" @onsubmit="Submit" novalidate>
+      <AntiforgeryToken />
+      <label class="f">Bisheriges Passwort<input name="Old" type="password" autocomplete="current-password" required autofocus></label>
+      <label class="f">Neues Passwort (mind. 6 Zeichen)<input name="Password" type="password" autocomplete="new-password" minlength="6" required></label>
+      <label class="f">Passwort wiederholen<input name="Password2" type="password" autocomplete="new-password" minlength="6" required></label>
+      <button class="btn primary" type="submit">Speichern</button>
+      <a class="linkish" href="/neu">← Zurück</a>
+      @if (error != null) { <div class="auth-error err small">@error</div> }
+    </form>
+  }
+</AuthCard>
+
+@code {
+    [CascadingParameter] HttpContext HttpContext { get; set; } = default!;
+    [SupplyParameterFromForm] string? Old { get; set; }
+    [SupplyParameterFromForm] string? Password { get; set; }
+    [SupplyParameterFromForm] string? Password2 { get; set; }
+
+    SessionUser? user;
+    string? error;
+    bool done;
+
+    protected override void OnInitialized()
+    {
+        lock (Store.Db.Lock) user = Api.GetUser(HttpContext.Request.Headers.Cookie.ToString());
+    }
+
+    void Submit()
+    {
+        if (user == null) return;
+        if (Password != Password2) { error = "Die Passwörter stimmen nicht überein"; return; }
+        var body = new JsonObject { ["oldPassword"] = Old ?? "", ["password"] = Password ?? "" };
+        try
+        {
+            ApiResult r;
+            lock (Store.Db.Lock) r = Api.HandleAs("PATCH", "/api/accounts/" + user.Id, user, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "?", () => body);
+            if (r.SetCookie != null) HttpContext.Response.Headers.Append("Set-Cookie", r.SetCookie);
+            done = true;
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+}

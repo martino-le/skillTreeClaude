@@ -1,0 +1,313 @@
+@page "/neu"
+@rendermode Modes.Server
+@implements IDisposable
+@* Skilltree-Ansicht (wie js/tree.js, js/panel.js, js/main.js): Baum mit Lehrjahren und Bereichen,
+   Seitenleiste zum Abhaken, Suche, Pfad-Hervorhebung, Profilwechsel für Trainer*innen.
+   Daten kommen über Session.Call (API-Routen im Prozess) – Lehrlinge bekommen den Baum ohne Lösungen. *@
+@inject Session Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Skilltree Applikationsentwicklung</PageTitle>
+
+@if (tree == null || progress == null || layout == null)
+{
+  <AuthCard><p class="muted small">@(loadError ?? "Lade Skilltree …")</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Tree="tree" Progress="progress" Profiles="profiles" ProfileId="@profileId" OnProfile="SwitchProfile" OnYear="ScrollToYear">
+    <input type="search" placeholder="Suchen …" autocomplete="off" aria-label="Skills durchsuchen" @bind="query" @bind:event="oninput">
+    <div class="btn-group zoom-group">
+      <button class="btn icon" title="Verkleinern" @onclick="@(() => Zoom(1 / 1.2))">−</button>
+      <button class="btn icon" title="Einpassen" @onclick="Fit">⤢</button>
+      <button class="btn icon" title="Vergrößern" @onclick="@(() => Zoom(1.2))">+</button>
+    </div>
+  </TopBar>
+
+  @if (pathTo != null)
+  {
+    <div class="path-banner">🧭 <span>Pfad zu „@tree.ById[pathTo].Title“: @pathSet.Count vorausgehende Skills hervorgehoben</span>
+      <button class="btn small" @onclick="@(() => SetPath(null))">Pfad ausblenden</button></div>
+  }
+
+  <main class="stage">
+    <div class="viewport" @ref="viewportEl" @onclick="ClosePanelFromBackground">
+      <div class="sizer" @ref="sizerEl">
+        <div class="canvas" @ref="canvasEl">
+          <div class="bands">
+            @foreach (var yr in tree.Years)
+            {
+              var collapsed = progress.IsCollapsed(tree, yr);
+              var ns = tree.Nodes.Where(n => n.Year == yr).ToList();
+              <div class="year-band @(collapsed ? "collapsed" : "")" style="top:@Px(layout.BandY[yr]);height:@Px(layout.BandH[yr])">
+                <div class="year-label">
+                  <button class="yl-toggle" title="@(collapsed ? "Ausklappen" : "Einklappen")" @onclick="@(() => ToggleYear(yr))" @onclick:stopPropagation>@(collapsed ? "▸" : "▾")</button>
+                  <span>@yr. Lehrjahr<small class="yl-meta">@ns.Count(progress.IsDone)/@ns.Count Skills · @progress.PctOf(ns) %@(collapsed ? (progress.YearDone(tree, yr) ? " · ✓ abgeschlossen" : " · eingeklappt") : "")</small></span>
+                </div>
+              </div>
+            }
+            @foreach (var t in tree.Tracks)
+            {
+              <div class="track-col" style="left:@Px(layout.TrackX[t.Id]);width:@Px(layout.TrackW[t.Id])">
+                <div class="track-head" style="width:@Px(layout.TrackW[t.Id])">
+                  <span class="ti" style="background:@t.Color">@t.Icon</span><span>@t.Name</span>
+                  <span class="tp">@progress.PctOf(tree.Nodes.Where(n => n.Track == t.Id)) %</span>
+                </div>
+              </div>
+            }
+          </div>
+          <svg class="edges @(pathTo != null ? "pathmode" : "") @(hoverId != null ? "focus" : "")" width="@Num(layout.W)" height="@Num(layout.H)">
+            @foreach (var n in tree.Nodes)
+            {
+              foreach (var p in n.Prereqs)
+              {
+                var pn = tree.ById[p];
+                if (layout.Positions[p].Hidden && layout.Positions[n.Id].Hidden) continue;
+                var d = layout.EdgePath(pn, n);
+                if (d == null) continue;
+                var cls = (progress.IsDone(pn) ? " done" : "") + (InPath(p) && InPath(n.Id) ? " path" : "") + (hoverId != null && (hoverId == p || hoverId == n.Id) ? " hl" : "");
+                <path class="edge@(cls)" style="--c:@tree.TrackById[pn.Track].Color" d="@d" />
+              }
+            }
+          </svg>
+          <div class="nodes">
+            @foreach (var n in tree.Nodes)
+            {
+              var pos = layout.Positions[n.Id];
+              if (pos.Hidden) continue;
+              var t = tree.TrackById[n.Track];
+              var st = progress.Status(n);
+              var c = progress.DoneCount(n);
+              var practiced = progress.Practiced.ContainsKey(n.Id);
+              var cls = "node" + (n.RequiresAll ? " capstone" : "") + (n.Elective ? " elective" : "") + (st == "done" ? " done" : "") + (st == "seen" ? " seen" : "")
+                + (selected == n.Id ? " selected" : "") + (query.Trim() != "" && SearchMatch(n) ? " match" : "") + (!Shown(n) ? " dim" : "")
+                + (pathTo != null && InPath(n.Id) ? " inpath" : "") + (pathTo == n.Id ? " pathtarget" : "") + (practiced ? " practiced" : "");
+              <button class="@cls" data-id="@n.Id" style="left:@Px(pos.X);top:@Px(pos.Y);--c:@t.Color;--p:@Progress.Pct(c, n.Reqs.Count)"
+                      title="@($"{n.Title} – {Progress.StatusText[st]} ({c}/{n.Reqs.Count}){(practiced ? " · 🎯 geübt" : "")}")"
+                      @onclick="@(() => Open(n.Id))" @onclick:stopPropagation>
+                <div class="orb"><span class="glyph">@t.Icon</span>@if (st == "seen") { <span class="lock">👁</span> }@if (practiced) { <span class="pr-badge">🎯</span> }</div>
+                <div class="label">@n.Title</div><div class="count">@c/@n.Reqs.Count</div>
+              </button>
+            }
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  @if (selected != null && tree.ById.TryGetValue(selected, out var sn))
+  {
+    <aside class="panel" style="--c:@tree.TrackById[sn.Track].Color">
+      <button class="panel-close" title="Schließen" @onclick="ClosePanel">✕</button>
+      <div class="panel-body">
+        <SkillPanel Node="sn" Tree="tree" Progress="progress" Own="Own" PathOn="pathTo == sn.Id" PathSet="pathSet" ProfileId="@profileId"
+                    OnCheck="SetChecked" OnSeen="SetSeen" OnOpen="@(id => Open(id, true))" OnPath="@(() => SetPath(pathTo == sn.Id ? null : sn.Id))" />
+      </div>
+    </aside>
+  }
+
+  <div class="toasts" aria-live="polite">
+    @foreach (var t in toasts) { <div class="toast @t.Cls"><span class="ic">@t.Icon</span><span>@t.Text</span></div> }
+  </div>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "profil")] string? ProfilParam { get; set; }
+
+    TreeModel? tree;
+    Progress? progress;
+    TreeLayout? layout;
+    List<ProfileInfo> profiles = [];
+    string profileId = "";
+    string? selected, hoverId, pathTo, loadError;
+    HashSet<string> pathSet = [];
+    string query = "";
+    ElementReference viewportEl, canvasEl, sizerEl;
+    bool needInit, needFit = true;
+    (double W, double H) lastSize;
+    readonly List<Toast> toasts = [];
+    CancellationTokenSource? seenCts;
+
+    sealed record Toast(string Icon, string Text, string Cls);
+
+    bool Own => Session.User?.Id == profileId;
+    static string Num(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    static string Px(double v) => Num(v) + "px";
+    bool InPath(string id) => pathTo != null && (id == pathTo || pathSet.Contains(id));
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        try
+        {
+            tree = TreeModel.From((JsonObject)Session.Call("GET", "/api/tree")!["tree"]!);
+            profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            profileId = Session.IsTrainer && profiles.Any(p => p.Id == ProfilParam) ? ProfilParam! : user.Id;
+            LoadProgress();
+        }
+        catch (ApiError e) { loadError = "Der Skilltree konnte nicht geladen werden: " + e.Message; }
+    }
+
+    void LoadProgress()
+    {
+        progress = Progress.From(Session.Call("GET", "/api/progress/" + Uri.EscapeDataString(profileId)));
+        Relayout();
+    }
+
+    void Relayout()
+    {
+        layout = TreeLayout.Compute(tree!, progress!);
+        if ((layout.W, layout.H) != lastSize) { lastSize = (layout.W, layout.H); needInit = true; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (layout == null || !needInit) return;
+        needInit = false;
+        await JS.InvokeVoidAsync("stNeu.syncTop");
+        await JS.InvokeVoidAsync("stNeu.init", viewportEl, canvasEl, sizerEl, layout.W, layout.H, needFit);
+        needFit = false;
+    }
+
+    // ── Änderungen (PATCH /api/progress/:id) ──
+    void Patch(JsonObject ops)
+    {
+        var before = tree!.Nodes.Where(progress!.IsDone).Select(n => n.Id).ToHashSet();
+        var lvBefore = progress.Level(tree).Level;
+        try
+        {
+            Session.Call("PATCH", "/api/progress/" + Uri.EscapeDataString(profileId), ops);
+            LoadProgress();
+        }
+        catch (ApiError e)
+        {
+            if (e.Status == 401) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+            ShowToast("⚠️", "Speichern fehlgeschlagen: " + e.Message, "err");
+            return;
+        }
+        foreach (var n in tree.Nodes.Where(n => progress!.IsDone(n) && !before.Contains(n.Id)))
+            ShowToast("🏆", $"Skill gemeistert: {n.Title}  +{Progress.SkillXp} XP", "gold");
+        var lv = progress!.Level(tree).Level;
+        if (lv > lvBefore) ShowToast("⬆️", $"Level {lv} erreicht!", "gold");
+    }
+
+    static JsonArray Arr(IEnumerable<string> ids) => new(ids.Select(i => (JsonNode)i).ToArray());
+
+    void SetChecked((IEnumerable<string> Ids, bool On) a)
+    {
+        var ids = a.Ids.Where(id => progress!.Checked.ContainsKey(id) != a.On).ToList();
+        if (ids.Count == 0) return;
+        Patch(new JsonObject { ["checks"] = new JsonObject { [a.On ? "set" : "unset"] = Arr(ids) } });
+    }
+
+    void SetSeen((string Id, bool On) a) =>
+        Patch(new JsonObject { ["seen"] = new JsonObject { [a.On ? "set" : "unset"] = Arr([a.Id]) } });
+
+    void SaveSettings()
+    {
+        var collapsed = new JsonObject();
+        foreach (var (k, v) in progress!.Collapsed) collapsed[k] = v;
+        Patch(new JsonObject { ["settings"] = new JsonObject { ["autoCollapse"] = progress.AutoCollapse, ["collapsed"] = collapsed } });
+    }
+
+    void ToggleYear(int y)
+    {
+        progress!.Collapsed[y.ToString(System.Globalization.CultureInfo.InvariantCulture)] = !progress.IsCollapsed(tree!, y);
+        SaveSettings();
+    }
+
+    // ── Auswahl & Seitenleiste ──
+    async Task Open(string id) => await Open(id, false);
+    async Task Open(string id, bool center)
+    {
+        var n = tree!.ById[id];
+        if (progress!.IsCollapsed(tree, n.Year))
+        {
+            progress.Collapsed[n.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)] = false;
+            SaveSettings();
+        }
+        if (selected != id) ScheduleAutoSeen(id);
+        selected = hoverId = id;
+        var p = layout!.Positions[id];
+        await JS.InvokeVoidAsync("stNeu.panel", true, p.X, p.Y, center);
+    }
+
+    async Task ClosePanel()
+    {
+        seenCts?.Cancel();
+        selected = hoverId = null;
+        await JS.InvokeVoidAsync("stNeu.panel", false, null, null, false);
+    }
+
+    async Task ClosePanelFromBackground() { if (selected != null) await ClosePanel(); }
+
+    // Automatisch „angeschaut“ nach 4 s im eigenen Profil (wie js/panel.js)
+    void ScheduleAutoSeen(string id)
+    {
+        seenCts?.Cancel();
+        if (!Own) return;
+        var cts = seenCts = new CancellationTokenSource();
+        _ = Task.Delay(4000, cts.Token).ContinueWith(t =>
+        {
+            if (t.IsCanceled) return;
+            _ = InvokeAsync(() =>
+            {
+                if (selected != id || !Own || progress!.Seen.ContainsKey(id) || progress.IsDone(tree!.ById[id])) return;
+                SetSeen((id, true));
+                StateHasChanged();
+            });
+        }, TaskScheduler.Default);
+    }
+
+    void SetPath(string? id)
+    {
+        pathTo = id;
+        pathSet = id == null ? [] : tree!.Ancestors(id);
+    }
+
+    // ── Suche ──
+    bool SearchMatch(SkillNode n)
+    {
+        var q = query.Trim().ToLowerInvariant();
+        if (q == "") return true;
+        return n.Title.ToLowerInvariant().Contains(q) || n.Desc.ToLowerInvariant().Contains(q) ||
+            n.Reqs.Any(r => r.T.ToLowerInvariant().Contains(q) || (r.Wer ?? "").ToLowerInvariant().Contains(q) ||
+                (progress!.Notes.TryGetValue(r.Id, out var note) && note.Text.ToLowerInvariant().Contains(q)));
+    }
+    bool Shown(SkillNode n) => (query.Trim() == "" || SearchMatch(n)) && (pathTo == null || InPath(n.Id));
+
+    // ── Profile & Ansicht ──
+    async Task SwitchProfile(string id)
+    {
+        if (!Session.IsTrainer && id != Session.User?.Id) return;
+        profileId = id;
+        selected = hoverId = pathTo = null;
+        pathSet = [];
+        needFit = true;
+        LoadProgress();
+        needInit = true;
+        await JS.InvokeVoidAsync("stNeu.panel", false, null, null, false);
+        var name = profiles.FirstOrDefault(p => p.Id == id)?.Name ?? progress!.Name;
+        ShowToast("👤", Own ? $"Profil: {name}" : $"Du siehst jetzt den Fortschritt von {name}", "");
+        Nav.NavigateTo(Own ? "/neu" : "/neu?profil=" + Uri.EscapeDataString(id), replace: true);
+    }
+
+    async Task Zoom(double f) => await JS.InvokeVoidAsync("stNeu.zoomBy", f);
+    async Task Fit() => await JS.InvokeVoidAsync("stNeu.fit");
+    async Task ScrollToYear(int y)
+    {
+        if (progress!.IsCollapsed(tree!, y)) { progress.Collapsed[y.ToString(System.Globalization.CultureInfo.InvariantCulture)] = false; SaveSettings(); }
+        await JS.InvokeVoidAsync("stNeu.scrollToYear", layout!.BandY[y]);
+    }
+
+    void ShowToast(string icon, string text, string cls)
+    {
+        var t = new Toast(icon, text, cls);
+        toasts.Add(t);
+        _ = Task.Delay(3600).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }), TaskScheduler.Default);
+    }
+
+    public void Dispose() => seenCts?.Cancel();
+}

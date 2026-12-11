@@ -1,0 +1,151 @@
+@* Inhalt der Seitenleiste eines Skills (wie view() in js/panel.js): Anforderungen abhaken bzw. als angeschaut
+   markieren, Notizen (nur Anzeige), Lernressourcen, Voraussetzungen. *@
+
+@{
+    var n = Node;
+    var t = Tree.TrackById[n.Track];
+    var st = Progress.Status(n);
+    var c = Progress.DoneCount(n);
+    var seenCount = Progress.SeenCount(n);
+    var missing = n.RequiresAll
+        ? Tree.Nodes.Where(o => o != n && !o.Elective && !Progress.IsDone(o)).Select(o => o.Id).ToList()
+        : n.Prereqs.Where(p => !Progress.IsDone(Tree.ById[p])).ToList();
+}
+<div class="p-chips">
+  <span class="chip track" style="background:@t.Color">@t.Name</span>
+  <span class="chip">@n.Year. Lehrjahr</span>
+  @if (Progress.Practiced.TryGetValue(n.Id, out var pat)) { <span class="chip practiced" title="Alle Übungsfragen dieses Skills wurden richtig beantwortet (am @Date(pat))">🎯 Geübt</span> }
+  @if (n.Elective) { <span class="chip elective" title="Freigegenstand bzw. unverbindliche Übung – zählt nicht für „Bereit für die LAP“">Wahlfach</span> }
+  <span class="chip state-@st">@Progress.StatusText[st]</span>
+</div>
+<h2>@n.Title</h2>
+<p class="desc">@n.Desc</p>
+<div class="p-progress">
+  <div class="bar"><div class="bar-fill" style="width:@(Progress.Pct(c, n.Reqs.Count))%"></div><div class="bar-seen" style="left:@(Progress.Pct(c, n.Reqs.Count))%;width:@(Progress.Pct(seenCount, n.Reqs.Count))%"></div></div>
+  <b>@c/@n.Reqs.Count</b>
+</div>
+@if (seenCount > 0 || Progress.IsSeen(n.Id))
+{
+  var parts = new List<string>();
+  if (Progress.IsSeen(n.Id)) parts.Add($"Skill gelesen am {Date(Progress.Seen[n.Id])}");
+  if (seenCount > 0) parts.Add($"{seenCount} Anforderung{(seenCount > 1 ? "en" : "")} angeschaut, noch nicht erledigt");
+  <div class="seen-note">👁 @string.Join(" · ", parts)</div>
+}
+<div class="p-tools">
+  @if (n.Prereqs.Count > 0 || n.RequiresAll)
+  {
+    <button class="btn small @(PathOn ? "active" : "")" title="Alle vorausgehenden Skills hervorheben" @onclick="OnPath">🧭 @(PathOn ? "Pfad ausblenden" : "Pfad hervorheben")</button>
+  }
+</div>
+@if (PathOn)
+{
+  var d = PathSet.Count(id => Progress.IsDone(Tree.ById[id]));
+  <div class="path-note">🧭 Weg zu „@n.Title“: @d/@PathSet.Count vorausgehende Skills gemeistert@(PathSet.Count - d > 0 ? $" – noch {PathSet.Count - d} offen" : " ✓")</div>
+}
+@if (missing.Count > 0 && st != "done")
+{
+  <div class="hint-note">💡 Empfohlene Reihenfolge: @(missing.Count == 1 ? "Ein vorausgehender Skill ist" : $"{missing.Count} vorausgehende Skills sind") noch offen. Du kannst diesen Skill trotzdem jederzeit abhaken.</div>
+}
+
+<h3>Anforderungen</h3>
+<ul class="reqs">
+  @foreach (var r in n.Reqs)
+  {
+    var on = Progress.Checked.ContainsKey(r.Id);
+    var seen = Progress.IsSeen(r.Id);
+    var meta = new[] { r.Lj is int lj ? $"{lj}. Lj" : null, r.Wo, r.Wann, r.Wer != null ? $"Wer: {r.Wer}" : null }.Where(x => x != null);
+    var src = string.Join(" · ", new[] { r.Src.Count > 0 ? $"📄 Zeile {string.Join(", ", r.Src)}" : null, r.Lp.Count > 0 ? $"📘 {string.Join(", ", r.Lp)}" : null }.Where(x => x != null));
+    <li class="req @(on ? "checked" : "") @(seen ? "seen" : "")">
+      <label>
+        <input type="checkbox" checked="@on" aria-label="@(on ? "Erledigt" : seen ? "Angeschaut, noch nicht erledigt" : "Offen")"
+               @onchange="@(e => OnCheck.InvokeAsync(([r.Id], e.Value is true)))">
+        <div>
+          <div class="rt">@r.T</div>
+          <div class="meta">@foreach (var m in meta) { <span class="chip">@m</span> }
+            @if (src == "") { <span class="chip src-none" title="Diese Anforderung stammt weder aus LehrstoffLehrjahre.docx noch aus einem Lehrplan">eigene Anforderung</span> }
+            else { <span class="chip">@src</span> }</div>
+          @if (on) { <div class="when">✓ abgehakt am @Date(Progress.Checked[r.Id])</div> }
+          @if (seen) { <div class="when seen-when">👁 angeschaut am @Date(Progress.Seen[r.Id]) – noch nicht erledigt</div> }
+        </div>
+      </label>
+      @if (!on)
+      {
+        <button type="button" class="seen-toggle @(seen ? "on" : "")" aria-pressed="@(seen ? "true" : "false")"
+                title="@(seen ? "Markierung „angeschaut“ entfernen" : "Als angeschaut markieren – gelesen, aber noch nicht erledigt")"
+                @onclick="@(() => OnSeen.InvokeAsync((r.Id, !seen)))">👁</button>
+      }
+      @if (Progress.Notes.TryGetValue(r.Id, out var note))
+      {
+        <div class="note-preview">
+          @if (note.Text != "") { <div class="note-text">@note.Text</div> }
+          @if (note.Links.Count > 0)
+          {
+            <div class="note-links">@foreach (var l in note.Links) { <a href="@l.Url" target="_blank" rel="noopener noreferrer" class="evidence">🔗 @(l.Title != "" ? l.Title : l.Url)</a> }</div>
+          }
+        </div>
+      }
+    </li>
+  }
+</ul>
+<div class="p-actions">
+  <button class="btn" disabled="@n.Reqs.All(r => Progress.Checked.ContainsKey(r.Id))" @onclick="@(() => OnCheck.InvokeAsync((n.Reqs.Select(r => r.Id), true)))">Alle abhaken</button>
+  <button class="btn" disabled="@(!n.Reqs.Any(r => Progress.Checked.ContainsKey(r.Id)))" @onclick="@(() => OnCheck.InvokeAsync((n.Reqs.Select(r => r.Id), false)))">Zurücksetzen</button>
+</div>
+<p class="muted small">Notizen &amp; Nachweis-Links bearbeiten, Quellen-Texte: in der <a href="@OldLink">bisherigen Oberfläche</a>.</p>
+
+@if (Own && n.QuestionCount > 0)
+{
+  <h3>🎯 Üben</h3>
+  <div class="pr-block"><span class="small">@n.QuestionCount Prüfungsfrage@(n.QuestionCount == 1 ? "" : "n")</span>
+    <a class="btn small primary" href="/?open=practice">▶ Fragen üben (bisherige Oberfläche)</a></div>
+}
+@if (n.Resources.Count > 0)
+{
+  <h3>📚 Lernressourcen</h3>
+  <ul class="resources">@foreach (var r in n.Resources)
+  {
+    <li><a href="@TreeModel.SafeUrl(r.Url)" target="_blank" rel="noopener noreferrer">@(r.Title != "" ? r.Title : r.Url)</a><span class="muted"> · @(new Uri(r.Url).Host)</span></li>
+  }</ul>
+}
+@if (n.RequiresAll && missing.Count > 0)
+{
+  <h3>Noch offen (@missing.Count Skills)</h3>
+  <div class="links">@foreach (var id in missing) { @LinkTo(id) }</div>
+}
+@if (n.Prereqs.Count > 0)
+{
+  <h3>Baut auf auf</h3>
+  <div class="links">@foreach (var id in n.Prereqs) { @LinkTo(id) }</div>
+}
+@if (n.Dependents.Count > 0)
+{
+  <h3>Grundlage für</h3>
+  <div class="links">@foreach (var id in n.Dependents) { @LinkTo(id) }</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public SkillNode Node { get; set; } = default!;
+    [Parameter, EditorRequired] public TreeModel Tree { get; set; } = default!;
+    [Parameter, EditorRequired] public Progress Progress { get; set; } = default!;
+    [Parameter] public bool Own { get; set; }
+    [Parameter] public bool PathOn { get; set; }
+    [Parameter] public HashSet<string> PathSet { get; set; } = [];
+    [Parameter] public string ProfileId { get; set; } = "";
+    [Parameter] public EventCallback<(IEnumerable<string> Ids, bool On)> OnCheck { get; set; }
+    [Parameter] public EventCallback<(string Id, bool On)> OnSeen { get; set; }
+    [Parameter] public EventCallback<string> OnOpen { get; set; }
+    [Parameter] public EventCallback OnPath { get; set; }
+
+    string OldLink => Own ? "/" : "/?profile=" + Uri.EscapeDataString(ProfileId);
+
+    static string Date(string iso) =>
+        DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d)
+            ? d.ToLocalTime().ToString("dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture) : "";
+
+    RenderFragment LinkTo(string id) => __builder =>
+    {
+        var o = Tree.ById[id];
+        var cls = Progress.IsDone(o) ? "done" : Progress.DoneCount(o) > 0 ? "partial" : "";
+        <button class="link @cls" @onclick="@(() => OnOpen.InvokeAsync(id))"><span class="dot"></span>@o.Title <span class="muted">@o.Year. Lj</span></button>
+    };
+}

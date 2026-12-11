@@ -245,7 +245,9 @@
       <button data-act="reset" class="danger">Fortschritt zurücksetzen …</button>
       <hr>
       ${isTrainer() ? `<button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>` : ""}
-      <button data-act="shortcuts">⌨ Tastenkürzel</button>`;
+      <button data-act="shortcuts">⌨ Tastenkürzel</button>
+      <hr>
+      <button data-act="neu">✨ Neue Oberfläche (Vorschau)</button>`;
     $$("#menu [data-act]").forEach((b) => b.addEventListener("click", () => { closeMenus(); menuAction(b.dataset.act); }));
     const snd = $("#menu [data-sound]");
     if (snd) snd.addEventListener("change", () => ST.fx.setSound(snd.checked));
@@ -262,6 +264,7 @@
   function menuAction(a) {
     switch (a) {
       case "overview": return ST.game.openOverview("progress");
+      case "neu": return (location.href = "/neu" + (ST.user && ST.store.profileId !== ST.user.id ? "?profil=" + encodeURIComponent(ST.store.profileId) : ""));
       case "exam": return ST.exam.open();
       case "practice": return ST.practice.open();
       case "report": return ST.report.open();
@@ -490,7 +493,9 @@
 
     profiles = await ST.store.listProfiles();
     // Lehrling: immer das eigene Profil. Trainer: zuletzt angesehenes Profil, sonst das eigene.
-    const wanted = ST.lsGet("st-profile");
+    // ?profile=<id> und ?open=<Menüpunkt>: Links aus der neuen Oberfläche (/neu)
+    const params = new URLSearchParams(location.search);
+    const wanted = params.get("profile") || ST.lsGet("st-profile");
     const id = isTrainer() && profiles.some((p) => p.id === wanted) ? wanted : ST.user.id;
     ST.store.profileId = id;
     await loadState(id);
@@ -512,5 +517,8 @@
     syncTop();
     document.body.classList.add("ready");
     ST.suggest.notifyDecisions();
+    if (params.has("open") || params.has("profile")) history.replaceState(null, "", location.pathname);
+    const act = params.get("open");
+    if (act && ["overview", "exam", "practice", "report", "suggest", "review", "editor", "dashboard"].includes(act)) menuAction(act);
   })();
 })();

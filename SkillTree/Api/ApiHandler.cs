@@ -109,6 +109,20 @@ public sealed class ApiHandler(Store store, string dataDir, string? trainerPinEn
         if (u == null || !u.HasPassword || u.Pwv.ToString() != pwv) return null;
         return new SessionUser(u.Id, u.Name, u.Role);
     }
+    /// <summary>Sitzung ohne Cookie erneut prüfen (Blazor-Verbindung): Konto gibt es noch, Passwort-Version passt.</summary>
+    public SessionUser? CheckSession(string id, string pwv)
+    {
+        var u = store.GetUser(id);
+        if (u == null || !u.HasPassword || u.Pwv.ToString() != pwv) return null;
+        return new SessionUser(u.Id, u.Name, u.Role);
+    }
+    /// <summary>Passwort-Version aus einem gültigen Cookie (für die Blazor-Anmeldung).</summary>
+    public static string? CookiePwv(string? cookieHeader)
+    {
+        var m = Regex.Match(cookieHeader ?? "", $"(?:^|;\\s*){Cookie}=([^;]+)");
+        var parts = m.Success ? m.Groups[1].Value.Split('.') : [];
+        return parts.Length == 4 ? parts[2] : null;
+    }
     static JsonObject? PublicUser(SessionUser? u) => u == null ? null : new JsonObject { ["id"] = u.Id, ["name"] = u.Name, ["role"] = u.Role };
     static JsonObject? PublicUser(User? u) => u == null ? null : new JsonObject { ["id"] = u.Id, ["name"] = u.Name, ["role"] = u.Role };
 
@@ -173,11 +187,19 @@ public sealed class ApiHandler(Store store, string dataDir, string? trainerPinEn
     // ── Routen ─────────────────────────────────────────────
     /// <summary>Eine API-Anfrage bearbeiten. readBody liefert den geparsten JSON-Inhalt (oder wirft 400/413).</summary>
     public ApiResult Handle(string m, string p, string? cookieHeader, string remoteAddr, Func<JsonNode?> readBody)
+        => HandleAs(m, p, GetUser(cookieHeader), remoteAddr, readBody);
+
+    /// <summary>
+    /// Wie <see cref="Handle"/>, aber mit bereits geprüftem Benutzer (oder null) statt Cookie.
+    /// Die Blazor-Seiten rufen so dieselben Routen im Prozess auf – gleiche Rechteprüfung, gleiche Antworten.
+    /// Aufrufer halten store.Db.Lock.
+    /// </summary>
+    public ApiResult HandleAs(string m, string p, SessionUser? sessionUser, string remoteAddr, Func<JsonNode?> readBody)
     {
         Match r;
         // Anmeldung
         if (p == "/api/session" && m == "GET")
-            return Ok(new JsonObject { ["user"] = PublicUser(GetUser(cookieHeader)), ["setup"] = new JsonObject { ["trainerExists"] = store.TrainerExists(), ["pinSet"] = PinIsSet() } });
+            return Ok(new JsonObject { ["user"] = PublicUser(sessionUser), ["setup"] = new JsonObject { ["trainerExists"] = store.TrainerExists(), ["pinSet"] = PinIsSet() } });
         if (p == "/api/login" && m == "POST")
         {
             GuardFails(remoteAddr);
@@ -223,7 +245,7 @@ public sealed class ApiHandler(Store store, string dataDir, string? trainerPinEn
         }
 
         // Ab hier nur mit Anmeldung
-        var user = GetUser(cookieHeader) ?? throw Err(401, "Bitte anmelden");
+        var user = sessionUser ?? throw Err(401, "Bitte anmelden");
 
         // Konten
         if (p == "/api/accounts" && m == "POST")
