@@ -9,7 +9,50 @@ function tempDir(prefix = "skilltree-test-") {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+// SKILLTREE_SERVER=dotnet: dieselben Tests gegen den ASP.NET-Core-Server (SkillTree/) laufen lassen.
+// Vorher bauen:  dotnet build SkillTree
+const DOTNET = process.env.SKILLTREE_SERVER === "dotnet";
+const ROOT = path.join(__dirname, "..");
+
+async function startDotnet({ dataDir, trainerPin }) {
+  const { spawn } = require("child_process");
+  const dll = path.join(ROOT, "SkillTree", "bin", "Debug", "net10.0", "SkillTree.dll");
+  if (!fs.existsSync(dll)) throw new Error(`${dll} fehlt – bitte zuerst „dotnet build SkillTree“ ausführen`);
+  const env = { ...process.env, TRAINER_PIN: trainerPin || "" };
+  const proc = spawn("dotnet", [dll, "--port", "0", "--data", dataDir, "--root", ROOT, "--backup-hours", "0"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  const port = await new Promise((resolve, reject) => {
+    const onData = (c) => {
+      out += c;
+      const m = out.match(/läuft auf http:\/\/localhost:(\d+)/);
+      if (m) resolve(Number(m[1]));
+    };
+    proc.stdout.on("data", onData);
+    proc.stderr.on("data", (c) => { out += c; });
+    proc.on("exit", (code) => reject(new Error(`.NET-Server beendet (${code}): ${out}`)));
+  });
+  // Zweiter Zugriff auf dieselbe Datenbank für Tests, die direkt in die Datenbank schauen
+  const store = require("../server/db").open(dataDir, { log: () => {} });
+  const exited = new Promise((resolve) => proc.on("exit", resolve));
+  return {
+    store, port,
+    close: async () => { store.close(); proc.kill(); await exited; }
+  };
+}
+
 async function startServer({ dataDir = tempDir(), trainerPin } = {}) {
+  if (DOTNET) {
+    const app = await startDotnet({ dataDir, trainerPin });
+    const base = `http://127.0.0.1:${app.port}`;
+    return {
+      app, base, dataDir,
+      client: () => client(base),
+      async stop() {
+        await app.close();
+        fs.rmSync(dataDir, { recursive: true, force: true });
+      }
+    };
+  }
   const app = createApp({ dataDir, log: () => {}, trainerPinEnv: trainerPin, backupEveryMs: 0 });
   await new Promise((resolve) => app.server.listen(0, "127.0.0.1", resolve));
   const base = `http://127.0.0.1:${app.server.address().port}`;
