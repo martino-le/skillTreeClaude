@@ -28,7 +28,7 @@ JSON-Daten aus der Zeit vor SQLite (`data/profiles`, `accounts.json` …); der .
 | 2 | Anmeldung, Trainer-Übersicht, Skilltree als Blazor-Server-Seiten unter `/neu` | ✅ |
 | 2b | Filter, Listenansicht, Notizen, Kontenverwaltung, Export/Zurücksetzen in Blazor | ✅ |
 | 2c | Minimap, Tastenkürzel, Rückgängig, Erfolge/Aktivität, Quelltexte, Import, Namen ändern | ✅ |
-| 3 | Üben, Prüfungen, Fragetypen | offen |
+| 3 | Üben, Prüfungen, Fragetypen | ✅ |
 | 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | offen |
 | 5 | Tests (xUnit) und Werkzeuge nach C#, Node-Code entfernen | offen |
 
@@ -47,6 +47,8 @@ ausgewertet.
 | `/neu/uebersicht` | Trainer-Übersicht (nur Trainer*innen) |
 | `/neu/konto` | Eigenen Namen und eigenes Passwort ändern |
 | `/neu/konten` | Konten verwalten (nur Trainer*innen): anlegen, umbenennen, Rolle, Passwort zurücksetzen, löschen |
+| `/neu/ueben` | Üben mit Lernblöcken 1–5 (`?skill=…` bzw. `?sem=1-2` wählt die Auswahl vor) |
+| `/neu/pruefung` | Semesterprüfungen mit Note und Auswertung (`?sem=1-2` wählt das Semester vor) |
 
 Beide Oberflächen laufen nebeneinander und nutzen **dasselbe Sitzungs-Cookie** `st_session` – wer sich auf einer
 anmeldet, ist auf der anderen angemeldet. Die Blazor-Seiten rufen die `/api`-Routen im Prozess auf
@@ -61,7 +63,12 @@ Filter und Ansicht (Baum/Liste) werden wie bisher pro Gerät gespeichert (`st-fi
 Der Skilltree unter `/neu` kann jetzt alles, was der Baum der bisherigen Oberfläche kann: Minimap, Tastenkürzel (`?` zeigt sie),
 Rückgängig/Wiederherstellen (Strg+Z/Strg+Y), aufklappbare Quelltexte aus Lehrstoff und Lehrplan, die Übersicht mit Fortschritt,
 Erfolgen und Aktivität (Klick auf Level/Rang) und den Import (nur für Trainer*innen). Erfolge und Aktivität werden wie bisher aus
-dem gespeicherten Fortschritt berechnet (`SkillTree/Web/Game.cs`). Üben und Prüfungen öffnen noch die bisherige Oberfläche (Schritt 3).
+dem gespeicherten Fortschritt berechnet (`SkillTree/Web/Game.cs`).
+
+Üben und Semesterprüfungen laufen ebenfalls in Blazor, mit allen vier Fragetypen (Single Choice, Multiple Choice,
+Lückentext, Drag & Drop; `SkillTree/Components/Shared/QuestionView.razor`). Prüfen und Bewerten macht wie bisher der Server
+über `/api/practice/check` und `/api/exams` – die Seiten bekommen die Lösung erst nach der Antwort bzw. der Abgabe.
+Die Auswahl wird pro Gerät gemerkt (`st-practice-cfg`, `st-exam-cfg`, wie in der bisherigen Oberfläche).
 
 Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
 geöffnet zeigt nur einen Hinweis.

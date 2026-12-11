@@ -74,6 +74,11 @@
           @if (MenuContent != null) { <div class="bz-menu-extra" @onclick="@(() => open = null)">@MenuContent</div> }
           <div class="menu-label">Neue Oberfläche (Vorschau)</div>
           <a href="/neu@(viewingOther ? "?profil=" + Uri.EscapeDataString(ProfileId) : "")">🌳 Skilltree</a>
+          @if (!viewingOther)
+          {
+            <a href="/neu/pruefung">📝 Semesterprüfungen</a>
+            <a href="/neu/ueben">🎯 Üben</a>
+          }
           @if (trainer)
           {
             <a href="/neu/uebersicht">👥 Trainer-Übersicht</a>
@@ -82,11 +87,6 @@
           <hr>
           <div class="menu-label">Bisherige Oberfläche</div>
           <a href="@Old("overview")">🏅 Übersicht, Erfolge &amp; Aktivität</a>
-          @if (!viewingOther)
-          {
-            <a href="@Old("exam")">📝 Semesterprüfungen</a>
-            <a href="@Old("practice")">🎯 Üben</a>
-          }
           <a href="@Old("report")">📄 Ausbildungsnachweis</a>
           @if (trainer)
           {

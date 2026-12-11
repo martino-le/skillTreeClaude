@@ -59,7 +59,7 @@ public sealed class TreeModel
             {
                 Id = id, Title = S(x["title"]), Desc = S(x["desc"]), Track = S(x["track"]), Year = I(x["year"]) ?? 1,
                 Prereqs = L(x["prereqs"]), Elective = B(x["elective"]), RequiresAll = B(x["requiresAll"]),
-                QuestionCount = (x["exam"] as JsonArray)?.Count ?? 0,
+                QuestionCount = ((x["exam"] as JsonArray)?.Count ?? 0) + ((x["quiz"] as JsonArray)?.Count ?? 0),
                 Reqs = (x["reqs"] as JsonArray ?? []).OfType<JsonObject>().Select(r => new Req(
                     $"{id}.{S(r["k"])}", S(r["k"]), S(r["t"]), I(r["lj"]), NullIfEmpty(S(r["wo"])), NullIfEmpty(S(r["wann"])), NullIfEmpty(S(r["wer"])),
                     L(r["src"]), L(r["lp"]))).ToList(),

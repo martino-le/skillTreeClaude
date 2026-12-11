@@ -1,0 +1,403 @@
+@page "/neu/ueben"
+@rendermode Modes.Server
+@implements IDisposable
+@* Übungsmodus (wie js/practice.js): ohne Note und ohne XP, Lösung nach jeder Antwort.
+   Lernblöcke 1–5: richtig → ein Block weiter, falsch → zurück in Block 1. Prüfen und Blöcke führt der Server. *@
+@inject Session Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Üben · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="🎯 Üben"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null)
+{
+  <AuthCard><p class="muted small">Lade Fragen …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page bz-quiz">
+    <div class="bz-card exam-modal">
+      <header class="bz-quiz-head"><h2>🎯 Üben</h2><a class="btn" href="/neu">← Zum Skilltree</a></header>
+
+      @if (view == "setup")
+      {
+        var wrongN = all.Count(IsWrong);
+        var n = Pool().Count;
+        var k = count == "all" ? n : Math.Min(int.Parse(count), n);
+        var bc = BoxCounts(ScopePool());
+        var basePool = BasePool();
+        <div class="ex-setup">
+          <p class="muted small">Ohne Note und ohne XP. Nach jeder Antwort siehst du sofort, ob sie stimmt, und die richtige Lösung.</p>
+          <h3>1 · Was üben?</h3>
+          <div class="fchips">
+            <button class="fchip @(scope == "skill" ? "on" : "")" @onclick="@(() => SetScope("skill"))">Ein Skill</button>
+            <button class="fchip @(scope == "sem" ? "on" : "")" @onclick="@(() => SetScope("sem"))">Ein Semester</button>
+            <button class="fchip @(scope == "wrong" ? "on" : "")" @onclick="@(() => SetScope("wrong"))">Meine Fehlerfragen <span class="muted">(@wrongN)</span></button>
+          </div>
+          @if (scope == "skill")
+          {
+            <label class="f">Skill
+              <select value="@skill" @onchange="@(e => skill = e.Value?.ToString())">
+                @foreach (var y in tree.Years)
+                {
+                  <optgroup label="@y. Lehrjahr">
+                    @foreach (var x in tree.Nodes.Where(x => x.Year == y && byNode.ContainsKey(x.Id)))
+                    {
+                      <option value="@x.Id">@x.Title (@byNode[x.Id].Count)</option>
+                    }
+                  </optgroup>
+                }
+              </select></label>
+          }
+          @if (scope == "sem")
+          {
+            <div class="fchips">@foreach (var s in semesters)
+              {
+                <button class="fchip @(s.Key == sem ? "on" : "")" @onclick="@(() => { sem = s.Key; Save(); })">@s.Year. Lj · @s.SemNo. Sem. <span class="muted">(@s.Nodes.Sum(id => byNode.GetValueOrDefault(id)?.Count ?? 0))</span></button>
+              }</div>
+          }
+          @if (scope == "wrong" && wrongN == 0)
+          {
+            <p class="muted small">Keine Fehlerfragen – hier landen Fragen, die du beim Üben zuletzt falsch beantwortet hast.</p>
+          }
+
+          <h3>2 · Welche Schwierigkeit?</h3>
+          <p class="muted small">Eine oder mehrere Stufen wählen – ein Klick schaltet eine Stufe an oder aus.</p>
+          <div class="fchips">
+            <button class="fchip @(AllLevels ? "on" : "")" @onclick="@(() => { levels = [1, 2, 3, 4]; Save(); })">Alle <span class="muted">(@basePool.Count)</span></button>
+            @for (var d = 1; d <= 4; d++)
+            {
+              var dd = d;
+              <button class="fchip @(!AllLevels && levels.Contains(dd) ? "on" : "")" title="@Game.Levels[dd.ToString()]" @onclick="@(() => ToggleLevel(dd))">
+                <span class="ex-diff">@Quiz.Dots(dd)</span> @Game.Levels[dd.ToString()] <span class="muted">(@basePool.Count(q => q.D == dd))</span></button>
+            }
+          </div>
+          @if (basePool.Count > 0 && ScopePool().Count == 0) { <p class="muted small">Diese Auswahl hat keine Fragen in der gewählten Schwierigkeit.</p> }
+
+          <h3>3 · Welcher Block?</h3>
+          <p class="muted small">Jede Frage startet in Block 1. Richtig beantwortet → ein Block weiter, falsch → zurück in Block 1. In Block 5 gilt sie als <b>fertig</b>.</p>
+          <div class="fchips">
+            @foreach (var b in new[] { "open", "1", "2", "3", "4", "5" })
+            {
+              var bn = b == "open" ? bc[1] + bc[2] + bc[3] + bc[4] : bc[int.Parse(b)];
+              <button class="fchip pr-boxchip @(b == "open" ? "" : "b" + b) @(box == b ? "on" : "")" @onclick="@(() => { box = b; Save(); })">@BoxLabel(b) <span class="muted">(@bn)</span></button>
+            }
+          </div>
+          @if (n == 0 && ScopePool().Count > 0)
+          {
+            <p class="muted small">@(box == "open" ? "Alle Fragen dieser Auswahl sind fertig 🎉 – wähle „Block 5 · fertig“, um sie zu wiederholen." : "In diesem Block liegen gerade keine Fragen dieser Auswahl.")</p>
+          }
+
+          <h3>4 · Wie viele Fragen?</h3>
+          <div class="fchips">
+            @foreach (var c in new[] { "5", "10", "20" })
+            {
+              <button class="fchip @(count == c ? "on" : "")" disabled="@(int.Parse(c) > n)" @onclick="@(() => { count = c; Save(); })">@c</button>
+            }
+            <button class="fchip @(count == "all" ? "on" : "")" @onclick="@(() => { count = "all"; Save(); })">Alle (@n)</button>
+          </div>
+          <div class="p-actions"><button class="btn primary" disabled="@(k == 0)" @onclick="Start">▶ Üben · @k Frage@(k == 1 ? "" : "n")</button></div>
+        </div>
+      }
+      else if (view == "run" && run != null)
+      {
+        var q = run.Items[run.I];
+        var node = tree.ById[q.Node];
+        var t = tree.TrackById[node.Track];
+        var res = run.Results[run.I];
+        var right = run.Results.Count(r => r is { Correct: true });
+        var st = stats.GetValueOrDefault(q.Id);
+        var shownBox = res?.FromBox ?? BoxOf(q);
+        <div class="ex-run">
+          <div class="ex-top"><b>Üben</b><span class="muted">Frage @(run.I + 1) von @run.Items.Count · @right richtig</span></div>
+          <div class="bar"><div class="bar-fill" style="width:@(Progress.Pct(run.I + (res != null ? 1 : 0), run.Items.Count))%"></div></div>
+          <div class="ex-card pr-card">
+            <div class="ex-meta">
+              <a class="chip linkchip" href="@SkillLink(node.Id)" style="border-color:@t.Color;color:@t.Color">@node.Title@(practiced.ContainsKey(node.Id) ? " · 🎯 geübt" : "")</a>
+              <span class="ex-diff" title="Schwierigkeit: @Game.Levels.GetValueOrDefault(q.D.ToString(), q.D.ToString())">@Quiz.Dots(q.D)</span>
+              <span class="pr-box b@(shownBox)" title="Lernblock dieser Frage">@(shownBox == Quiz.Boxes ? "Block 5 · fertig" : $"Block {shownBox}")</span>
+              @if (st != null) { <span class="muted small">bisher @st.Ok/@st.N richtig</span> } else { <span class="muted small">neu</span> }
+              @if (q.Type != "single") { <span class="chip qv-type" title="Fragetyp">@Question.TypeLabels[q.Type]</span> }
+            </div>
+            <QuestionView Q="q" Answer="@(res?.Given ?? run.Cur)" Sol="@res?.Answer" Disabled="busy" OnChange="SetCur" />
+            @if (res != null)
+            {
+              <div class="pr-feedback @(res.Correct ? "ok" : "err")">
+                @if (res.Correct) { <text>✓ Richtig!</text> } else { <text>✗ Leider falsch. Richtig ist: <b>@q.AnswerText(res.Answer)</b></text> }
+                <span class="pr-move">@MoveText(res)</span>
+              </div>
+            }
+          </div>
+          <div class="p-actions">
+            <button class="btn" @onclick="End">Beenden</button>
+            <span class="grow"></span>
+            @if (res == null && q.NeedsConfirm) { <button class="btn primary" disabled="@(!q.Complete(run.Cur) || busy)" @onclick="@(() => Answer(run.Cur))">Antwort prüfen</button> }
+            @if (res != null) { <button class="btn primary" @onclick="Next">@(run.I == run.Items.Count - 1 ? "Auswertung" : "Weiter →")</button> }
+          </div>
+          <p class="kbd-hint">Tastatur: <kbd>1</kbd>–<kbd>@q.Order.Count</kbd> @(q.NeedsConfirm ? "auswählen · Enter prüfen / weiter" : "antworten · Enter weiter") · <kbd>Esc</kbd> zur Auswahl</p>
+        </div>
+      }
+      else if (view == "done" && run != null)
+      {
+        var done = run.Items.Select((q, i) => (Q: q, R: run.Results[i])).Where(x => x.R != null).ToList();
+        var right = done.Count(x => x.R!.Correct);
+        var wrong = done.Where(x => !x.R!.Correct).ToList();
+        var summary = new[]
+        {
+            (done.Count(x => x.R!.Correct && x.R.Box > x.R.FromBox && !x.R.Finished), "einen Block weiter"),
+            (done.Count(x => x.R!.Finished), "neu fertig (Block 5) 🏁"),
+            (done.Count(x => !x.R!.Correct && x.R.FromBox > 1), "zurück in Block 1")
+        }.Where(x => x.Item1 > 0).ToList();
+        var bc = BoxCounts(ScopePool());
+        <div class="ex-result">
+          <div class="ex-score">
+            <div class="ex-grade @(wrong.Count > 0 ? "g3" : "g1")">@Progress.Pct(right, done.Count) %</div>
+            <div><b>@right von @done.Count</b> richtig<br><span class="muted">Übung – keine Note, keine XP</span></div>
+          </div>
+          <p class="small pr-summary">
+            @if (summary.Count == 0) { <text>Keine Frage hat den Block gewechselt.</text> }
+            @for (var i = 0; i < summary.Count; i++) { @(i > 0 ? " · " : "")<b>@summary[i].Item1</b>@(" " + summary[i].Item2) }
+          </p>
+          <p class="small">Stand dieser Auswahl: @BoxBar(bc)</p>
+          @if (wrong.Count > 0)
+          {
+            <h3>Noch nicht sicher</h3>
+            <ol class="ex-review">
+              @foreach (var (q, r) in wrong)
+              {
+                <li class="wrong"><div class="qq">@q.Text</div>
+                  <div class="small">✗ Deine Antwort: @q.AnswerText(r!.Given)<br>✓ Richtig: <b>@q.AnswerText(r.Answer)</b></div>
+                  <a class="chip linkchip" href="@SkillLink(q.Node)">@tree.ById[q.Node].Title</a></li>
+              }
+            </ol>
+          }
+          else { <p class="ok">Alles richtig – stark! 🎉</p> }
+          <div class="p-actions">
+            @if (wrong.Count > 0) { <button class="btn primary" @onclick="@(() => Begin(wrong.Select(x => x.Q).ToList()))">↻ Falsche wiederholen (@wrong.Count)</button> }
+            <button class="btn @(wrong.Count > 0 ? "" : "primary")" @onclick="Start">Neue Runde</button>
+            <button class="btn" @onclick="@(() => view = "setup")">Andere Auswahl</button>
+          </div>
+        </div>
+      }
+    </div>
+  </main>
+  <div class="toasts" aria-live="polite">
+    @foreach (var t in toasts) { <div class="toast @t.Cls"><span class="ic">@t.Icon</span><span>@t.Text</span></div> }
+  </div>
+}
+
+@code {
+    sealed record Sem(string Key, int Year, int SemNo, List<string> Nodes);
+    sealed record Result(bool Correct, List<int>? Answer, List<int>? Given, int FromBox, int Box, bool Finished);
+    sealed class Run
+    {
+        public List<Question> Items = [];
+        public List<Result?> Results = [];
+        public int I;
+        public List<int>? Cur;
+    }
+    sealed record Toast(string Icon, string Text, string Cls);
+
+    [SupplyParameterFromQuery(Name = "skill")] public string? QSkill { get; set; }
+    [SupplyParameterFromQuery(Name = "sem")] public string? QSem { get; set; }
+
+    TreeModel? tree;
+    List<ProfileInfo> profiles = [];
+    List<Question> all = [];
+    Dictionary<string, List<Question>> byNode = [];
+    List<Sem> semesters = [];
+    Dictionary<string, PracticeStat> stats = [];
+    Dictionary<string, string> practiced = [];
+    string? error;
+    string view = "setup", scope = "skill", box = "open", count = "10";
+    string? skill, sem;
+    List<int> levels = [1, 2, 3, 4];
+    Run? run;
+    bool busy;
+    readonly List<Toast> toasts = [];
+    DotNetObjectReference<Practice>? selfRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        try
+        {
+            var raw = (JsonObject)Session.Call("GET", "/api/tree")!["tree"]!;
+            tree = TreeModel.From(raw);
+            all = Quiz.Questions(raw);
+            byNode = all.GroupBy(q => q.Node).ToDictionary(g => g.Key, g => g.ToList());
+            semesters = SkillTree.Domain.Shared.Semesters(raw)
+                .Select(s => new Sem($"{s.Year}-{s.Sem}", s.Year, s.Sem, s.Nodes.Select(n => n["id"]?.ToString() ?? "").ToList())).ToList();
+            if (Session.IsTrainer) profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            LoadState();
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+
+    void LoadState()
+    {
+        var state = Session.Call("GET", "/api/progress/" + Uri.EscapeDataString(Session.User!.Id));
+        stats = Quiz.Stats(state);
+        practiced = Progress.From(state).Practiced;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || tree == null) return;
+        // Auswahl wie in der bisherigen Oberfläche pro Gerät merken (st-practice-cfg)
+        try
+        {
+            if (JsonNode.Parse(await JS.InvokeAsync<string?>("stNeu.lsGet", "st-practice-cfg") ?? "null") is JsonObject c)
+            {
+                static string Pick(JsonNode? n, string cur, params string[] ok) => n?.ToString() is string v && ok.Contains(v) ? v : cur;
+                scope = Pick(c["scope"], scope, "skill", "sem", "wrong");
+                sem = c["sem"]?.ToString();
+                count = Pick(c["count"], count, "5", "10", "20", "all");
+                box = Pick(c["box"], box, "open", "1", "2", "3", "4", "5");
+                var lv = (c["levels"] as JsonArray ?? []).Select(x => int.TryParse(x?.ToString(), out var i) ? i : 0).Where(i => i is >= 1 and <= 4).Distinct().Order().ToList();
+                if (lv.Count > 0) levels = lv;
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        if (QSkill != null && byNode.ContainsKey(QSkill)) { scope = "skill"; skill = QSkill; }
+        if (QSem != null && semesters.Any(s => s.Key == QSem)) { scope = "sem"; sem = QSem; }
+        if (skill == null || !byNode.ContainsKey(skill)) skill = tree.Nodes.FirstOrDefault(n => byNode.ContainsKey(n.Id))?.Id;
+        if (sem == null || semesters.All(s => s.Key != sem)) sem = semesters.FirstOrDefault()?.Key;
+        selfRef = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("stNeu.keys", selfRef, "quiz");
+        StateHasChanged();
+    }
+
+    void Save()
+    {
+        var c = new JsonObject
+        {
+            ["scope"] = scope, ["sem"] = sem, ["count"] = count == "all" ? "all" : JsonValue.Create(int.Parse(count)),
+            ["box"] = box == "open" ? "open" : JsonValue.Create(int.Parse(box)), ["levels"] = new JsonArray(levels.Select(l => (JsonNode)JsonValue.Create(l)).ToArray())
+        };
+        _ = JS.InvokeVoidAsync("stNeu.lsSet", "st-practice-cfg", c.ToJsonString()).AsTask();
+    }
+
+    void SetScope(string s) { scope = s; Save(); }
+    bool AllLevels => levels.Count == 4;
+    void ToggleLevel(int d)
+    {
+        // Ist gerade „Alle“ aktiv, wählt der Klick genau diese Stufe; sonst wird sie an-/abgeschaltet
+        levels = AllLevels ? [d] : levels.Contains(d) ? levels.Where(x => x != d).ToList() : [.. levels.Append(d).Order()];
+        if (levels.Count == 0) levels = [1, 2, 3, 4];
+        Save();
+    }
+
+    // ── Fragen der Auswahl ──
+    bool IsWrong(Question q) => stats.TryGetValue(q.Id, out var s) && !s.LastOk;
+    int BoxOf(Question q) => stats.TryGetValue(q.Id, out var s) ? s.Box : 1;
+    bool InBox(Question q) => box == "open" ? BoxOf(q) < Quiz.Boxes : BoxOf(q) == int.Parse(box);
+    static string BoxLabel(string b) => b == "open" ? "Alle offenen" : b == "5" ? "Block 5 · fertig" : $"Block {b}";
+    int[] BoxCounts(IEnumerable<Question> qs) { var c = new int[6]; foreach (var q in qs) c[BoxOf(q)]++; return c; }
+
+    List<Question> BasePool() => scope switch
+    {
+        "skill" => skill != null ? byNode.GetValueOrDefault(skill) ?? [] : [],
+        "wrong" => all.Where(IsWrong).ToList(),
+        _ => semesters.FirstOrDefault(s => s.Key == sem)?.Nodes.SelectMany(id => byNode.GetValueOrDefault(id) ?? []).ToList() ?? []
+    };
+    List<Question> ScopePool() => BasePool().Where(q => levels.Contains(q.D)).ToList();
+    List<Question> Pool() => ScopePool().Where(InBox).ToList();
+
+    RenderFragment BoxBar(int[] c) => __builder =>
+    {
+        <span class="pr-boxes" title="Fragen je Lernblock (1 → 5 = fertig)">
+          @for (var b = 1; b <= 5; b++)
+          {
+            <span class="pr-boxn b@(b) @(c[b] > 0 ? "" : "empty")" title="@BoxLabel(b.ToString()): @c[b] Frage@(c[b] == 1 ? "" : "n")">@(b == 5 ? "✓" : b.ToString())<b>@c[b]</b></span>
+          }
+        </span>
+    };
+
+    static string MoveText(Result r) =>
+        r.Finished ? "🏁 Block 5 erreicht – Frage fertig!"
+        : r.Correct ? (r.Box == r.FromBox ? "Bleibt in Block 5 (fertig)" : $"→ weiter in Block {r.Box}")
+        : r.FromBox == 1 ? "Bleibt in Block 1" : $"↩ zurück in Block 1 (war Block {r.FromBox})";
+
+    static string SkillLink(string id) => "/neu?skill=" + Uri.EscapeDataString(id);
+
+    // ── Ablauf ──
+    void Start()
+    {
+        var pool = Pool();
+        var k = count == "all" ? pool.Count : Math.Min(int.Parse(count), pool.Count);
+        // Niedrigere Blöcke zuerst; innerhalb eines Blocks noch nie geübte vor zuletzt falschen vor dem Rest
+        int Rank(Question q) => BoxOf(q) * 3 + (!stats.TryGetValue(q.Id, out var s) ? 0 : !s.LastOk ? 1 : 2);
+        Begin(SkillTree.Domain.Shared.Shuffle(pool).OrderBy(Rank).Take(k).ToList());
+    }
+
+    void Begin(List<Question> items)
+    {
+        if (items.Count == 0) return;
+        var list = SkillTree.Domain.Shared.Shuffle(items).Select(q => new Question { Id = q.Id, Type = q.Type, Text = q.Text, Options = q.Options, D = q.D, Node = q.Node }.Shuffled()).ToList();
+        run = new Run { Items = list, Results = list.Select(_ => (Result?)null).ToList(), Cur = list[0].Init() };
+        view = "run";
+    }
+
+    // Single Choice und Lückentext antworten sofort, die anderen Typen erst mit „Antwort prüfen“
+    void SetCur(List<int>? a)
+    {
+        if (run == null || busy || run.Results[run.I] != null) return;
+        var q = run.Items[run.I];
+        run.Cur = a;
+        if (!q.NeedsConfirm && q.Complete(a)) Answer(a);
+    }
+
+    void Answer(List<int>? given)
+    {
+        if (run == null || busy || run.Results[run.I] != null) return;
+        var q = run.Items[run.I];
+        if (!q.Complete(given)) return;
+        busy = true;
+        try
+        {
+            var r = Session.Call("POST", "/api/practice/check", new JsonObject { ["id"] = q.Id, ["answer"] = q.ToJson(given) })!;
+            int I(string k) => int.TryParse(r[k]?.ToString(), out var v) ? v : 1;
+            run.Results[run.I] = new Result(r["correct"]?.GetValue<bool>() == true, Question.FromJson(r["answer"]), given, I("fromBox"), I("box"), r["finished"]?.GetValue<bool>() == true);
+            if (r["stats"] is JsonObject so) stats[q.Id] = Quiz.Stats(new JsonObject { ["practice"] = new JsonObject { [q.Id] = so.DeepClone() } })[q.Id];
+            if (r["practiced"]?.ToString() is { Length: > 0 } pat) practiced[r["skill"]?.ToString() ?? q.Node] = pat;
+            if (r["newlyPracticed"]?.GetValue<bool>() == true) ShowToast("🎯", $"Alle Übungsfragen von „{tree!.ById[q.Node].Title}“ richtig – Skill als geübt markiert", "gold");
+        }
+        catch (ApiError e) { ShowToast("⚠️", "Antwort konnte nicht geprüft werden: " + e.Message, "err"); }
+        finally { busy = false; }
+    }
+
+    void Next()
+    {
+        if (run == null || run.Results[run.I] == null) return;
+        if (run.I < run.Items.Count - 1) { run.I++; run.Cur = run.Items[run.I].Init(); } else view = "done";
+    }
+
+    void End() => view = run != null && run.Results.Any(r => r != null) ? "done" : "setup";
+
+    [JSInvokable]
+    public void Key(string key, string code, bool shift, bool mod)
+    {
+        if (view != "run" || run == null) return;
+        var q = run.Items[run.I];
+        if (key.Length == 1 && key[0] is >= '1' and <= '9' && key[0] - '1' < q.Order.Count) SetCur(q.Pick(run.Cur, q.Order[key[0] - '1']));
+        else if (key == "Enter") { if (run.Results[run.I] == null && q.NeedsConfirm) Answer(run.Cur); else if (run.Results[run.I] != null) Next(); }
+        else if (key == "Escape") End();
+        StateHasChanged();
+    }
+
+    void ShowToast(string icon, string text, string cls)
+    {
+        var t = new Toast(icon, text, cls);
+        toasts.Add(t);
+        _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }));
+    }
+
+    public void Dispose() => selfRef?.Dispose();
+}

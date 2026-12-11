@@ -229,7 +229,7 @@ else
           <tr><td><kbd>P</kbd></td><td>Pfad hervorheben</td></tr>
           <tr><td><kbd>/</kbd></td><td>Suchen</td></tr>
           <tr><td><kbd>L</kbd></td><td>Baum- / Listenansicht</td></tr>
-          <tr><td><kbd>E</kbd> / <kbd>U</kbd></td><td>Prüfungen / Üben (bisherige Oberfläche)</td></tr>
+          <tr><td><kbd>E</kbd> / <kbd>U</kbd></td><td>Semesterprüfungen / Üben</td></tr>
           <tr><td><kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Strg</kbd>+<kbd>Y</kbd></td><td>Rückgängig / Wiederherstellen</td></tr>
           <tr><td><kbd>Esc</kbd></td><td>Schließen</td></tr>
           <tr><td><kbd>?</kbd></td><td>Diese Hilfe</td></tr>
@@ -270,6 +270,7 @@ else
 
 @code {
     [SupplyParameterFromQuery(Name = "profil")] string? ProfilParam { get; set; }
+    [SupplyParameterFromQuery(Name = "skill")] string? SkillParam { get; set; }   // aus Üben/Prüfung: diesen Skill öffnen
 
     TreeModel? tree;
     Progress? progress;
@@ -342,6 +343,7 @@ else
         await JS.InvokeVoidAsync("stNeu.init", viewportEl, canvasEl, sizerEl, layout.W, layout.H, needFit);
         await JS.InvokeVoidAsync("stNeu.minimap", mmEl);
         needFit = false;
+        if (SkillParam != null && tree!.ById.ContainsKey(SkillParam)) { var id = SkillParam; SkillParam = null; await Open(id, true); StateHasChanged(); }
     }
 
     // ── Änderungen (PATCH /api/progress/:id) ──
@@ -631,8 +633,8 @@ else
         else if (key is "p" or "P") { if (selected != null) SetPath(pathTo == selected ? null : selected); }
         else if (key is "l" or "L") await ToggleView();
         else if (key == "?") showKeys = true;
-        else if (key is "e" or "E") Nav.NavigateTo("/?open=exam", forceLoad: true);
-        else if (key is "u" or "U") Nav.NavigateTo("/?open=practice", forceLoad: true);
+        else if (key is "e" or "E") { if (profileId == Session.User?.Id) Nav.NavigateTo("/neu/pruefung"); }
+        else if (key is "u" or "U") { if (profileId == Session.User?.Id) Nav.NavigateTo("/neu/ueben" + (selected != null ? "?skill=" + Uri.EscapeDataString(selected) : "")); }
         StateHasChanged();
     }
 

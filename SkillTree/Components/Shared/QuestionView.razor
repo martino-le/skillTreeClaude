@@ -1,0 +1,97 @@
+@* Eine Frage anzeigen und beantworten (wie js/qview.js), für Üben und Semesterprüfungen.
+   Sol == null: noch offen (Antwort wählbar). Sol gesetzt: Auswertung mit Lösung markieren. *@
+
+<div class="ex-q">
+  @if (Parts.Length == 1 || Q.Type is not ("dropdown" or "dragdrop"))
+  {
+    @Q.Text
+  }
+  else
+  {
+    @Parts[0]
+    @for (var g = 1; g < Parts.Length; g++)
+    {
+      var gi = g - 1;
+      if (Q.Type == "dropdown")
+      {
+        int? v = Answer is { Count: 1 } ? Answer[0] : null;
+        var cls = Sol != null ? (v != null && Sol.Count == 1 && v == Sol[0] ? "ok" : "bad") : v != null ? "filled" : "";
+        <span class="qv-gap @cls">@(v != null ? Q.Options[v.Value] : "＿＿＿")</span>
+      }
+      else
+      {
+        int? v = Answer != null && gi < Answer.Count && Answer[gi] >= 0 ? Answer[gi] : null;
+        int? sol = Sol != null && gi < Sol.Count ? Sol[gi] : null;
+        var ok = Sol != null && Q.GapOk(Answer, Sol, gi);
+        var cls = Sol != null ? (ok ? "ok" : "bad") : v != null ? "filled" : "";
+        <button type="button" class="qv-gap qv-drop @cls @(overGap == gi ? "over" : "")" disabled="@(Sol != null || Disabled)"
+                title="@(v != null && Sol == null ? "Anklicken zum Leeren" : $"Lücke {gi + 1}")"
+                @onclick="@(() => Set(Q.ClearGap(Answer, gi)))"
+                @ondragover="@(() => overGap = gi)" @ondragover:preventDefault @ondragleave="@(() => overGap = null)"
+                @ondrop="@(() => Drop(gi))" @ondrop:preventDefault>
+          <sup>@(gi + 1)</sup>@(v != null ? Q.Options[v.Value] : "＿＿＿")
+          @if (Sol != null && !ok && sol is >= 0 && sol < Q.Options.Count) { <small class="qv-sol"> → @Q.Options[sol.Value]</small> }
+        </button>
+      }
+      @Parts[g]
+    }
+  }
+</div>
+
+@if (Q.Type == "dragdrop")
+{
+  var used = (Answer ?? []).Where(i => i >= 0).ToHashSet();
+  var solSet = (Sol ?? []).ToHashSet();
+  <p class="muted small qv-hint">@(Sol != null ? "Begriffe:" : "Begriffe in die Lücken ziehen oder anklicken (füllt die nächste freie Lücke).")</p>
+  <div class="qv-terms">
+    @for (var k = 0; k < Q.Order.Count; k++)
+    {
+      var oi = Q.Order[k];
+      var off = Sol != null || Disabled;
+      <button type="button" class="qv-term @(used.Contains(oi) ? "used" : "") @(Sol != null ? (solSet.Contains(oi) ? "sol" : "dim") : "")"
+              draggable="@(off ? "false" : "true")" disabled="@off"
+              @ondragstart="@(() => dragOpt = oi)" @onclick="@(() => Set(Q.Pick(Answer, oi)))"><kbd>@(k + 1)</kbd>@Q.Options[oi]</button>
+    }
+  </div>
+}
+else
+{
+  var multi = Q.Type == "multiple";
+  if (multi && Sol == null) { <p class="muted small qv-hint">Mehrere Antworten können richtig sein – alle richtigen auswählen.</p> }
+  <div class="ex-opts">
+    @for (var k = 0; k < Q.Order.Count; k++)
+    {
+      var oi = Q.Order[k];
+      var chosen = Answer != null && Answer.Contains(oi);
+      var isSol = Sol != null && Sol.Contains(oi);
+      var cls = Sol == null ? (chosen ? "sel" : "") : isSol ? (chosen ? "correct" : "correct missed") : chosen ? "wrong" : "dim";
+      <button type="button" class="ex-opt @cls" disabled="@(Sol != null || Disabled)" @onclick="@(() => Set(Q.Pick(Answer, oi)))">
+        <kbd>@(k + 1)</kbd>
+        @if (multi) { <span class="qv-box">@(chosen ? "☑" : "☐")</span> }
+        <span>@Q.Options[oi]</span>
+        @if (Sol != null && isSol) { <b class="pr-mark">✓</b> } else if (Sol != null && chosen) { <b class="pr-mark">✗</b> }
+      </button>
+    }
+  </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Question Q { get; set; } = default!;
+    [Parameter] public List<int>? Answer { get; set; }
+    [Parameter] public List<int>? Sol { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<List<int>?> OnChange { get; set; }
+
+    string[] Parts => Q.Text.Split(SkillTree.Domain.Shared.Gap);
+    int? dragOpt, overGap;
+
+    Task Set(List<int>? a) => Sol != null || Disabled ? Task.CompletedTask : OnChange.InvokeAsync(a);
+
+    Task Drop(int gi)
+    {
+        overGap = null;
+        if (dragOpt is not int oi) return Task.CompletedTask;
+        dragOpt = null;
+        return Set(Q.Place(Answer, oi, gi));
+    }
+}

@@ -58,15 +58,22 @@ window.stNeu = (() => {
   window.addEventListener("pointerup", () => { mmDrag = false; });
 
   // ── Tastatur: Ereignisse an die Blazor-Seite weitergeben (wie js/main.js) ──
-  let keyRef = null;
-  function keys(ref) { keyRef = ref; }
+  // mode "tree": Skilltree-Seite · mode "quiz": Üben/Prüfung (1–9, Enter, ←/→, Esc)
+  let keyRef = null, keyMode = "tree";
+  function keys(ref, mode) { keyRef = ref; keyMode = mode || "tree"; }
   document.addEventListener("keydown", (e) => {
-    if (!keyRef || !document.querySelector(".stage")) return;
+    if (!keyRef || !document.querySelector(keyMode === "quiz" ? ".bz-quiz" : ".stage")) return;
     const t = e.target;
     const typing = (t.tagName === "INPUT" && !["checkbox", "radio", "button", "file"].includes(t.type)) || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
     const mod = e.ctrlKey || e.metaKey;
     if (e.key === "Escape" && typing) { t.blur(); return; }
     if (typing || e.altKey) return;
+    if (keyMode === "quiz") {
+      if (mod || !(/^[1-9]$/.test(e.key) || ["Enter", "ArrowLeft", "ArrowRight", "Escape"].includes(e.key))) return;
+      e.preventDefault();
+      keyRef.invokeMethodAsync("Key", e.key, e.code, e.shiftKey, false);
+      return;
+    }
     if (mod && !["z", "Z", "y", "Y"].includes(e.key)) return;
     if (e.key === "/") { e.preventDefault(); const s = document.querySelector(".topbar input[type=search]"); if (s) s.focus(); return; }
     const handled = mod || e.key === "Escape" || e.key.startsWith("Arrow") || /^[1-9pPlLeEuU?]$/.test(e.key) || (e.shiftKey && /^Digit[1-9]$/.test(e.code));
