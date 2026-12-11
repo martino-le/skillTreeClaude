@@ -27,7 +27,7 @@ JSON-Daten aus der Zeit vor SQLite (`data/profiles`, `accounts.json` …); der .
 | 1 | Server → ASP.NET Core: gleiche API, gleiche Datenbank, Oberfläche (`index.html`, `js/`) unverändert | ✅ |
 | 2 | Anmeldung, Trainer-Übersicht, Skilltree als Blazor-Server-Seiten unter `/neu` | ✅ |
 | 2b | Filter, Listenansicht, Notizen, Kontenverwaltung, Export/Zurücksetzen in Blazor | ✅ |
-| 2c | Minimap, Tastenkürzel, Rückgängig, Erfolge/Aktivität, Quelltexte, Import (siehe unten) | offen |
+| 2c | Minimap, Tastenkürzel, Rückgängig, Erfolge/Aktivität, Quelltexte, Import, Namen ändern | ✅ |
 | 3 | Üben, Prüfungen, Fragetypen | offen |
 | 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | offen |
 | 5 | Tests (xUnit) und Werkzeuge nach C#, Node-Code entfernen | offen |
@@ -45,7 +45,7 @@ ausgewertet.
 | `/neu/anmelden` | Anmelden (auch erstes Passwort für Profile ohne Passwort), „Neu hier?“, erstes Trainer-Konto einrichten |
 | `/neu` | Skilltree: Baum- oder Listenansicht (☰), Seitenleiste zum Abhaken und „angeschaut“-Markieren, Notizen & Nachweis-Links, Suche, Filter (Semester, Lernort, Ausbilder*in), Pfad, Zoom/Verschieben, Lehrjahre einklappen, Level/Rang, Fortschritt exportieren/zurücksetzen, Profilwechsel für Trainer*innen (`/neu?profil=<id>`) |
 | `/neu/uebersicht` | Trainer-Übersicht (nur Trainer*innen) |
-| `/neu/konto` | Eigenes Passwort ändern |
+| `/neu/konto` | Eigenen Namen und eigenes Passwort ändern |
 | `/neu/konten` | Konten verwalten (nur Trainer*innen): anlegen, umbenennen, Rolle, Passwort zurücksetzen, löschen |
 
 Beide Oberflächen laufen nebeneinander und nutzen **dasselbe Sitzungs-Cookie** `st_session` – wer sich auf einer
@@ -58,8 +58,10 @@ gesetzt wird. Was es in Blazor noch nicht gibt, öffnet das Menü `⋯` in der b
 
 Filter und Ansicht (Baum/Liste) werden wie bisher pro Gerät gespeichert (`st-filters`, `st-view`) und gelten in beiden Oberflächen.
 
-Noch offen für Schritt 2c (bis dahin in der bisherigen Oberfläche): Minimap, Pfeiltasten/Tastenkürzel, Rückgängig,
-Quelltexte (Lehrstoff/Lehrplan) aufklappen, Erfolge/Aktivität, Fortschritt importieren, Namen ändern als Lehrling.
+Der Skilltree unter `/neu` kann jetzt alles, was der Baum der bisherigen Oberfläche kann: Minimap, Tastenkürzel (`?` zeigt sie),
+Rückgängig/Wiederherstellen (Strg+Z/Strg+Y), aufklappbare Quelltexte aus Lehrstoff und Lehrplan, die Übersicht mit Fortschritt,
+Erfolgen und Aktivität (Klick auf Level/Rang) und den Import (nur für Trainer*innen). Erfolge und Aktivität werden wie bisher aus
+dem gespeicherten Fortschritt berechnet (`SkillTree/Web/Game.cs`). Üben und Prüfungen öffnen noch die bisherige Oberfläche (Schritt 3).
 
 Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
 geöffnet zeigt nur einen Hinweis.

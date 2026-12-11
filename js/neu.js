@@ -5,7 +5,7 @@
 window.stNeu = (() => {
   "use strict";
   const MAX_ZOOM = 1.6;
-  let vp = null, canvas = null, sizer = null, W = 0, H = 0, zoom = 1, drag = null, panelW = 0;
+  let vp = null, canvas = null, sizer = null, W = 0, H = 0, zoom = 1, drag = null, panelW = 0, mm = null, mmDrag = false;
 
   function minZoom() {
     if (!W || !H) return 0.5;
@@ -28,7 +28,52 @@ window.stNeu = (() => {
     updateSizer();
     vp.scrollLeft = wx * zoom - cx;
     vp.scrollTop = wy * zoom - cy;
+    updateMinimap();
   }
+
+  // ── Minimap: sichtbaren Ausschnitt zeigen, Klicken/Ziehen springt dorthin ──
+  function updateMinimap() {
+    const view = mm && mm.isConnected && mm.querySelector(".mm-view");
+    if (!view || !vp) return;
+    const r = vp.getBoundingClientRect();
+    view.setAttribute("x", vp.scrollLeft / zoom);
+    view.setAttribute("y", vp.scrollTop / zoom);
+    view.setAttribute("width", Math.max(20, (r.width - panelW) / zoom));
+    view.setAttribute("height", r.height / zoom);
+  }
+  function mmJump(e) {
+    const svg = mm && mm.querySelector(".mm-svg");
+    if (!svg || !vp) return;
+    const b = svg.getBoundingClientRect(), r = vp.getBoundingClientRect();
+    vp.scrollLeft = (e.clientX - b.left) / b.width * W * zoom - (r.width - panelW) / 2;
+    vp.scrollTop = (e.clientY - b.top) / b.height * H * zoom - r.height / 2;
+  }
+  function minimap(el) {
+    if (!el || el === mm) { updateMinimap(); return; }
+    mm = el;
+    mm.addEventListener("pointerdown", (e) => { mmDrag = true; mmJump(e); e.preventDefault(); });
+    updateMinimap();
+  }
+  window.addEventListener("pointermove", (e) => { if (mmDrag) mmJump(e); });
+  window.addEventListener("pointerup", () => { mmDrag = false; });
+
+  // ── Tastatur: Ereignisse an die Blazor-Seite weitergeben (wie js/main.js) ──
+  let keyRef = null;
+  function keys(ref) { keyRef = ref; }
+  document.addEventListener("keydown", (e) => {
+    if (!keyRef || !document.querySelector(".stage")) return;
+    const t = e.target;
+    const typing = (t.tagName === "INPUT" && !["checkbox", "radio", "button", "file"].includes(t.type)) || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable;
+    const mod = e.ctrlKey || e.metaKey;
+    if (e.key === "Escape" && typing) { t.blur(); return; }
+    if (typing || e.altKey) return;
+    if (mod && !["z", "Z", "y", "Y"].includes(e.key)) return;
+    if (e.key === "/") { e.preventDefault(); const s = document.querySelector(".topbar input[type=search]"); if (s) s.focus(); return; }
+    const handled = mod || e.key === "Escape" || e.key.startsWith("Arrow") || /^[1-9pPlLeEuU?]$/.test(e.key) || (e.shiftKey && /^Digit[1-9]$/.test(e.code));
+    if (!handled) return;
+    e.preventDefault();
+    keyRef.invokeMethodAsync("Key", e.key, e.code, e.shiftKey, mod);
+  });
   function fit() {
     if (!vp) return;
     const r = vp.getBoundingClientRect();
@@ -50,6 +95,7 @@ window.stNeu = (() => {
         const r = vp.getBoundingClientRect();
         setZoom(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX - r.left, e.clientY - r.top);
       }, { passive: false });
+      vp.addEventListener("scroll", updateMinimap, { passive: true });
       vp.addEventListener("pointerdown", (e) => {
         if (e.button !== 0 || e.target.closest(".node, button")) return;
         drag = { x: e.clientX, y: e.clientY, sl: vp.scrollLeft, st: vp.scrollTop, moved: false };
@@ -72,6 +118,7 @@ window.stNeu = (() => {
     panelW = open && window.innerWidth >= 760 ? Math.min(460, window.innerWidth) : 0;
     document.body.classList.toggle("panel-open", open);
     updateSizer();
+    updateMinimap();
     if (!open || x == null) return;
     const r = vp.getBoundingClientRect(), visW = r.width - panelW;
     const px = x * zoom, py = (y + 40) * zoom;
@@ -111,5 +158,5 @@ window.stNeu = (() => {
   }
   const narrow = () => window.innerWidth < 760;
 
-  return { init, zoomBy: (f) => setZoom(zoom * f), fit, panel, scrollToYear, theme, currentTheme, syncTop, lsGet, lsSet, download, narrow };
+  return { init, zoomBy: (f) => setZoom(zoom * f), fit, panel, scrollToYear, theme, currentTheme, syncTop, lsGet, lsSet, download, narrow, minimap, keys };
 })();

@@ -16,13 +16,20 @@
 }
 else
 {
-  <TopBar User="Session.User" Tree="tree" Progress="progress" Profiles="profiles" ProfileId="@profileId" OnProfile="SwitchProfile" OnYear="ScrollToYear">
+  <TopBar User="Session.User" Tree="tree" Progress="progress" Profiles="profiles" ProfileId="@profileId" OnProfile="SwitchProfile" OnYear="ScrollToYear" OnRank="@(() => overviewOpen = !overviewOpen)">
     <MenuContent>
       <div class="menu-label">Ansicht</div>
       <label class="menu-check" title="Vollständig abgeschlossene Lehrjahre automatisch einklappen"><input type="checkbox" checked="@progress.AutoCollapse" @onchange="ToggleAutoCollapse"> Fertige Lehrjahre einklappen</label>
       <div class="menu-label">Daten</div>
       <button @onclick="Export">⬇ Fortschritt exportieren (.json)</button>
+      <button @onclick="Undo">↶ Rückgängig <kbd>Strg+Z</kbd></button>
+      <button @onclick="Redo">↷ Wiederherstellen <kbd>Strg+Y</kbd></button>
+      @if (Session.IsTrainer)
+      {
+        <label class="bz-file" @onclick:stopPropagation>⬆ Fortschritt importieren … <InputFile accept="application/json,.json" OnChange="PickImport" /></label>
+      }
       <button class="danger" @onclick="@(() => confirmReset = true)">Fortschritt zurücksetzen …</button>
+      <button @onclick="@(() => showKeys = true)">⌨ Tastenkürzel</button>
       <hr>
     </MenuContent>
     <ChildContent>
@@ -69,6 +76,28 @@ else
   }
 
   <main class="stage">
+    @if (view == "tree")
+    {
+      <div class="minimap @(mmMin ? "min" : "")">
+        <div class="mm-head"><span>Übersicht</span><button class="mm-toggle" title="Minimap ein-/ausklappen" @onclick="ToggleMinimap">▾</button></div>
+        <div class="mm-canvas" @ref="mmEl">
+          <svg class="mm-svg" width="210" height="@Num(Math.Round(layout.H * 210 / layout.W))" viewBox="0 0 @Num(layout.W) @Num(layout.H)">
+            @for (var i = 0; i < tree.Years.Count; i++)
+            {
+              var y = tree.Years[i];
+              <rect x="0" y="@Num(layout.BandY[y])" width="@Num(layout.W)" height="@Num(layout.BandH[y])" class="mm-band @(i % 2 == 1 ? "odd" : "")" />
+            }
+            @foreach (var n in tree.Nodes)
+            {
+              var pos = layout.Positions[n.Id];
+              if (pos.Hidden) continue;
+              <circle class="mm-node @progress.Status(n) @(Shown(n) ? "" : "dim") @(selected == n.Id ? "sel" : "")" cx="@Num(pos.X)" cy="@Num(pos.Y + TreeLayout.OrbSize(n) / 2.0)" r="@(n.RequiresAll ? 34 : 24)" style="--c:@tree.TrackById[n.Track].Color" />
+            }
+            <rect class="mm-view" x="0" y="0" width="10" height="10" rx="12" />
+          </svg>
+        </div>
+      </div>
+    }
     <div class="viewport" hidden="@(view == "list")" @ref="viewportEl" @onclick="ClosePanelFromBackground">
       <div class="sizer" @ref="sizerEl">
         <div class="canvas" @ref="canvasEl">
@@ -170,6 +199,45 @@ else
     }
   </main>
 
+  @if (overviewOpen)
+  {
+    <Overview Tree="tree" Progress="progress" @bind-Tab="overviewTab" OnClose="@(() => overviewOpen = false)" OnOpenNode="@(id => Open(id, true))" />
+  }
+
+  @if (importData != null)
+  {
+    <div class="modal-backdrop" @onclick="@(() => importData = null)">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>Fortschritt importieren</h2><button class="icon-btn" title="Schließen" @onclick="@(() => importData = null)">✕</button></header>
+        <div class="modal-body">
+          <p>Der Fortschritt von <b>@(profiles.FirstOrDefault(p => p.Id == profileId)?.Name ?? progress.Name)</b> wird durch den Stand aus der Datei <b>@importName</b> ersetzt.</p>
+          <div class="p-actions"><button class="btn primary" @onclick="DoImport">Importieren</button><button class="btn" @onclick="@(() => importData = null)">Abbrechen</button></div>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (showKeys)
+  {
+    <div class="modal-backdrop" @onclick="@(() => showKeys = false)">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>⌨ Tastenkürzel</h2><button class="icon-btn" title="Schließen" @onclick="@(() => showKeys = false)">✕</button></header>
+        <div class="modal-body"><table class="keys">
+          <tr><td><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd></td><td>Skill wechseln</td></tr>
+          <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>Anforderung abhaken</td></tr>
+          <tr><td><kbd>Umschalt</kbd>+<kbd>1</kbd>–<kbd>9</kbd></td><td>Als angeschaut markieren</td></tr>
+          <tr><td><kbd>P</kbd></td><td>Pfad hervorheben</td></tr>
+          <tr><td><kbd>/</kbd></td><td>Suchen</td></tr>
+          <tr><td><kbd>L</kbd></td><td>Baum- / Listenansicht</td></tr>
+          <tr><td><kbd>E</kbd> / <kbd>U</kbd></td><td>Prüfungen / Üben (bisherige Oberfläche)</td></tr>
+          <tr><td><kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Strg</kbd>+<kbd>Y</kbd></td><td>Rückgängig / Wiederherstellen</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Schließen</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Diese Hilfe</td></tr>
+        </table></div>
+      </div>
+    </div>
+  }
+
   @if (confirmReset)
   {
     <div class="modal-backdrop" @onclick="@(() => confirmReset = false)">
@@ -263,12 +331,16 @@ else
             filters = Filters.FromJson(await JS.InvokeAsync<string?>("stNeu.lsGet", "st-filters"));
             var v = await JS.InvokeAsync<string?>("stNeu.lsGet", "st-view");
             view = v == "\"list\"" || (v == null && await JS.InvokeAsync<bool>("stNeu.narrow")) ? "list" : "tree";
+            mmMin = await JS.InvokeAsync<string?>("stNeu.lsGet", "st-minimap-min") == "true";
+            selfRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("stNeu.keys", selfRef);
             StateHasChanged();
         }
         if (layout == null || !needInit) return;
         needInit = false;
         await JS.InvokeVoidAsync("stNeu.syncTop");
         await JS.InvokeVoidAsync("stNeu.init", viewportEl, canvasEl, sizerEl, layout.W, layout.H, needFit);
+        await JS.InvokeVoidAsync("stNeu.minimap", mmEl);
         needFit = false;
     }
 
@@ -300,11 +372,16 @@ else
     {
         var ids = a.Ids.Where(id => progress!.Checked.ContainsKey(id) != a.On).ToList();
         if (ids.Count == 0) return;
+        PushUndo(a.On ? (ids.Count > 1 ? $"{ids.Count} Anforderungen abgehakt" : "Anforderung abgehakt") : (ids.Count > 1 ? $"{ids.Count} Anforderungen zurückgesetzt" : "Haken entfernt"));
         Patch(new JsonObject { ["checks"] = new JsonObject { [a.On ? "set" : "unset"] = Arr(ids) } });
     }
 
-    void SetSeen((string Id, bool On) a) =>
-        Patch(new JsonObject { ["seen"] = new JsonObject { [a.On ? "set" : "unset"] = Arr([a.Id]) } });
+    void SetSeen((string Id, bool On) a)
+    {
+        PushUndo(a.On ? "Als angeschaut markiert" : "Markierung „angeschaut“ entfernt");
+        SeenPatch(a);
+    }
+    void SeenPatch((string Id, bool On) a) => Patch(new JsonObject { ["seen"] = new JsonObject { [a.On ? "set" : "unset"] = Arr([a.Id]) } });
 
     void SaveSettings()
     {
@@ -356,7 +433,7 @@ else
             _ = InvokeAsync(() =>
             {
                 if (selected != id || !Own || progress!.Seen.ContainsKey(id) || progress.IsDone(tree!.ById[id])) return;
-                SetSeen((id, true));
+                SeenPatch((id, true));   // automatisch: ohne Rückgängig-Eintrag
                 StateHasChanged();
             });
         }, TaskScheduler.Default);
@@ -402,6 +479,7 @@ else
     // Notiz & Nachweis-Links einer Anforderung speichern (leer = löschen)
     void SaveNote((string ReqId, string Text, List<Resource> Links) a)
     {
+        PushUndo("Notiz geändert");
         var links = new JsonArray(a.Links.Select(l => (JsonNode)new JsonObject { ["label"] = l.Title, ["url"] = l.Url }).ToArray());
         Patch(new JsonObject { ["notes"] = new JsonObject { ["upsert"] = new JsonObject { [a.ReqId] = new JsonObject { ["text"] = a.Text, ["links"] = links } } } });
     }
@@ -428,6 +506,7 @@ else
         selected = hoverId = pathTo = null;
         pathSet = [];
         needFit = true;
+        undo.Clear(); redo.Clear();
         LoadProgress();
         needInit = true;
         await JS.InvokeVoidAsync("stNeu.panel", false, null, null, false);
@@ -451,5 +530,151 @@ else
         _ = Task.Delay(3600).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }), TaskScheduler.Default);
     }
 
-    public void Dispose() => seenCts?.Cancel();
+    // ── Übersicht, Minimap, Import ──
+    bool overviewOpen, showKeys, mmMin;
+    string overviewTab = "progress";
+    ElementReference mmEl;
+    string? importData, importName;
+
+    async Task ToggleMinimap()
+    {
+        mmMin = !mmMin;
+        await JS.InvokeVoidAsync("stNeu.lsSet", "st-minimap-min", mmMin ? "true" : "false");
+    }
+
+    async Task PickImport(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var r = new StreamReader(e.File.OpenReadStream(5_000_000));
+            importData = await r.ReadToEndAsync();
+            importName = e.File.Name;
+            JsonNode.Parse(importData);
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException) { importData = null; ShowToast("⚠️", "Datei kann nicht gelesen werden: " + ex.Message, "err"); }
+    }
+
+    void DoImport()
+    {
+        var data = JsonNode.Parse(importData!);
+        importData = null;
+        try { Session.Call("PUT", "/api/progress/" + Uri.EscapeDataString(profileId), data); undo.Clear(); redo.Clear(); LoadProgress(); ShowToast("⬆", "Fortschritt importiert", ""); }
+        catch (ApiError ex) { ShowToast("⚠️", "Import fehlgeschlagen: " + ex.Message, "err"); }
+    }
+
+    // ── Rückgängig / Wiederherstellen (Haken, „angeschaut“, Notizen; wie ST.undo in js/core.js) ──
+    sealed record Snap(string Label, Dictionary<string, string> Checked, Dictionary<string, string> Seen, Dictionary<string, Note> Notes);
+    readonly List<Snap> undo = [], redo = [];
+    Snap Take(string label) => new(label, new(progress!.Checked), new(progress.Seen), new(progress.Notes));
+
+    void PushUndo(string label)
+    {
+        undo.Add(Take(label));
+        if (undo.Count > 200) undo.RemoveAt(0);
+        redo.Clear();
+    }
+
+    void Undo() => Step(undo, redo, "↶", "Rückgängig", "Nichts zum Rückgängigmachen");
+    void Redo() => Step(redo, undo, "↷", "Wiederhergestellt", "Nichts zum Wiederherstellen");
+
+    void Step(List<Snap> from, List<Snap> to, string icon, string verb, string empty)
+    {
+        if (from.Count == 0) { ShowToast(icon, empty, ""); return; }
+        var s = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(Take(s.Label));
+        var cur = progress!;
+        // Automatisch gesetzte „Skill gelesen“-Marken bleiben (wie in der bisherigen Oberfläche)
+        bool Req(string id) => !tree!.ById.ContainsKey(id);
+        var ops = new JsonObject();
+        var set = s.Checked.Keys.Where(k => !cur.Checked.ContainsKey(k)).ToList();
+        var unset = cur.Checked.Keys.Where(k => !s.Checked.ContainsKey(k)).ToList();
+        if (set.Count + unset.Count > 0) ops["checks"] = new JsonObject { ["set"] = Arr(set), ["unset"] = Arr(unset) };
+        var sset = s.Seen.Keys.Where(k => Req(k) && !cur.Seen.ContainsKey(k)).ToList();
+        var sunset = cur.Seen.Keys.Where(k => Req(k) && !s.Seen.ContainsKey(k)).ToList();
+        if (sset.Count + sunset.Count > 0) ops["seen"] = new JsonObject { ["set"] = Arr(sset), ["unset"] = Arr(sunset) };
+        var upsert = new JsonObject();
+        foreach (var k in s.Notes.Keys.Union(cur.Notes.Keys))
+        {
+            var want = s.Notes.GetValueOrDefault(k);
+            var have = cur.Notes.GetValueOrDefault(k);
+            if (want?.Text == have?.Text && (want?.Links ?? []).SequenceEqual(have?.Links ?? [])) continue;
+            upsert[k] = new JsonObject { ["text"] = want?.Text ?? "", ["links"] = new JsonArray((want?.Links ?? []).Select(l => (JsonNode)new JsonObject { ["label"] = l.Title, ["url"] = l.Url }).ToArray()) };
+        }
+        if (upsert.Count > 0) ops["notes"] = new JsonObject { ["upsert"] = upsert };
+        if (ops.Count > 0) Patch(ops);
+        ShowToast(icon, $"{verb}: {s.Label}", "");
+    }
+
+    // ── Tastatur (Ereignisse aus js/neu.js) ──
+    DotNetObjectReference<TreePage>? selfRef;
+
+    [JSInvokable]
+    public async Task Key(string key, string code, bool shift, bool mod)
+    {
+        if (mod) { if (key is "z" or "Z") { if (shift) Redo(); else Undo(); } else if (key is "y" or "Y") Redo(); StateHasChanged(); return; }
+        if (key == "Escape")
+        {
+            if (showKeys || confirmReset || importData != null) { showKeys = confirmReset = false; importData = null; }
+            else if (filterOpen) filterOpen = false;
+            else if (pathTo != null) SetPath(null);
+            else if (overviewOpen) overviewOpen = false;
+            else if (selected != null) await ClosePanel();
+            StateHasChanged();
+            return;
+        }
+        if (showKeys || confirmReset || importData != null) return;
+        var arrows = new Dictionary<string, (int, int)> { ["ArrowLeft"] = (-1, 0), ["ArrowRight"] = (1, 0), ["ArrowUp"] = (0, -1), ["ArrowDown"] = (0, 1) };
+        if (arrows.TryGetValue(key, out var dir)) await Navigate(dir);
+        else if (shift && code.Length == 6 && code.StartsWith("Digit") && code[5] is >= '1' and <= '9') ToggleReqSeen(code[5] - '1');
+        else if (key.Length == 1 && key[0] is >= '1' and <= '9') ToggleReq(key[0] - '1');
+        else if (key is "p" or "P") { if (selected != null) SetPath(pathTo == selected ? null : selected); }
+        else if (key is "l" or "L") await ToggleView();
+        else if (key == "?") showKeys = true;
+        else if (key is "e" or "E") Nav.NavigateTo("/?open=exam", forceLoad: true);
+        else if (key is "u" or "U") Nav.NavigateTo("/?open=practice", forceLoad: true);
+        StateHasChanged();
+    }
+
+    List<Req> VisibleReqs() => selected != null && tree!.ById.TryGetValue(selected, out var n) ? n.Reqs.Where(filters.ReqVisible).ToList() : [];
+    void ToggleReq(int i) { var r = VisibleReqs(); if (i < r.Count) SetChecked(([r[i].Id], !progress!.Checked.ContainsKey(r[i].Id))); }
+    void ToggleReqSeen(int i) { var r = VisibleReqs(); if (i < r.Count && !progress!.Checked.ContainsKey(r[i].Id)) SetSeen((r[i].Id, !progress.IsSeen(r[i].Id))); }
+
+    // Nächster Skill in Pfeilrichtung (wie navigate in js/tree.js); in der Liste der nächste bzw. vorige Eintrag
+    async Task Navigate((int X, int Y) v)
+    {
+        if (view == "list")
+        {
+            var ids = tree!.Years.Where(y => !progress!.IsCollapsed(tree, y))
+                .SelectMany(y => tree.Nodes.Where(n => n.Year == y && Shown(n)).OrderBy(n => tree.Tracks.FindIndex(t => t.Id == n.Track))).Select(n => n.Id).ToList();
+            if (ids.Count == 0) return;
+            var i = selected == null ? -1 : ids.IndexOf(selected);
+            var d = v.X + v.Y > 0 ? 1 : -1;
+            await Open(ids[Math.Clamp(i < 0 ? 0 : i + d, 0, ids.Count - 1)], true);
+            return;
+        }
+        var visible = tree!.Nodes.Where(n => !layout!.Positions[n.Id].Hidden).ToList();
+        if (visible.Count == 0) return;
+        if (selected == null || layout!.Positions[selected].Hidden)
+        {
+            var first = visible.Where(Shown).OrderBy(n => layout!.Positions[n.Id].Y).ThenBy(n => layout!.Positions[n.Id].X).FirstOrDefault() ?? visible[0];
+            await Open(first.Id, true);
+            return;
+        }
+        var p = layout.Positions[selected];
+        SkillNode? best = null; var bestScore = double.MaxValue;
+        foreach (var n in visible)
+        {
+            if (n.Id == selected) continue;
+            var q = layout.Positions[n.Id];
+            double dx = q.X - p.X, dy = q.Y - p.Y;
+            var along = dx * v.X + dy * v.Y;
+            if (along <= 5) continue;
+            var score = along + Math.Abs(dx * v.Y + dy * v.X) * 2.5 + (Shown(n) ? 0 : 400);
+            if (score < bestScore) { bestScore = score; best = n; }
+        }
+        if (best != null) await Open(best.Id, true);
+    }
+
+    public void Dispose() { seenCts?.Cancel(); selfRef?.Dispose(); }
 }

@@ -747,3 +747,7 @@ body.auth-mode > :not(#auth):not(#toasts):not(script) { display: none !important
 .bz-card h3 { margin: 0; font-size: 15px; }
 .bz-page .p-actions { margin: 0 0 14px; }
 a.btn { text-decoration: none; display: inline-block; }
+.bz-file { position: relative; cursor: pointer; padding: 7px 10px; border-radius: 6px; display: block; }
+.bz-file:hover { background: var(--surface-2); }
+.bz-file input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+table.keys td { padding: 4px 10px 4px 0; vertical-align: top; }

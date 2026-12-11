@@ -96,7 +96,8 @@ public sealed class TreeModel
     }
 }
 
-public sealed record Note(string Text, List<Resource> Links);
+public sealed record Note(string Text, List<Resource> Links, string At = "");
+public sealed record ExamResult(int Year, int Sem, string Level, int Correct, int Total, int Pct, int Grade, string At);
 
 /// <summary>Fortschritt eines Profils (GET /api/progress/:id).</summary>
 public sealed class Progress
@@ -105,6 +106,7 @@ public sealed class Progress
     public Dictionary<string, string> Seen { get; } = [];
     public Dictionary<string, string> Practiced { get; } = [];
     public Dictionary<string, Note> Notes { get; } = [];
+    public List<ExamResult> Exams { get; } = [];
     public bool AutoCollapse { get; set; }
     public Dictionary<string, bool> Collapsed { get; } = [];
     public string Name { get; private set; } = "";
@@ -124,8 +126,14 @@ public sealed class Progress
             var links = ((v as JsonObject)?["links"] as JsonArray ?? []).OfType<JsonObject>()
                 .Select(l => new Resource(Str(l["label"]), TreeModel.SafeUrl(Str(l["url"])) ?? "")).Where(l => l.Url != "").ToList();
             var text = Str((v as JsonObject)?["text"]);
-            if (text != "" || links.Count > 0) s.Notes[k] = new Note(text, links);
+            if (text != "" || links.Count > 0) s.Notes[k] = new Note(text, links, Str((v as JsonObject)?["at"]));
         }
+        static int Int(JsonNode? n) => n is JsonValue v && double.TryParse(v.ToJsonString(), System.Globalization.NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? (int)d : 0;
+        foreach (var e in (o["exams"] as JsonArray ?? []).OfType<JsonObject>())
+            if (Int(e["total"]) > 0)
+                s.Exams.Add(new ExamResult(Int(e["year"]), Int(e["sem"]), e["level"] is JsonValue lv ? lv.ToJsonString().Trim('"') : "mix",
+                    Int(e["correct"]), Int(e["total"]), Int(e["pct"]), Int(e["grade"]) is var g and > 0 ? g : 5, Str(e["at"]) is { Length: > 0 } at ? at : Str(e["finished_at"])));
+        s.Exams.Sort((a, b) => string.CompareOrdinal(a.At, b.At));
         if (o["settings"] is JsonObject st)
         {
             s.AutoCollapse = st["autoCollapse"] is JsonValue av && av.TryGetValue<bool>(out var b) && b;
@@ -154,6 +162,8 @@ public sealed class Progress
         var list = ns.ToList();
         return Pct(list.Sum(DoneCount), list.Sum(n => n.Reqs.Count));
     }
+    /// <summary>Zeitpunkt, an dem ein Skill gemeistert wurde (späteste Anforderung).</summary>
+    public string? CompletedAt(SkillNode n) => IsDone(n) ? n.Reqs.Select(r => Checked[r.Id]).DefaultIfEmpty("").Max(StringComparer.Ordinal) is { Length: > 0 } m ? m : null : null;
     public string? LastChecked => Checked.Values.Order(StringComparer.Ordinal).LastOrDefault();
 
     // ── XP, Level, Rang (wie js/game.js) ──

@@ -64,6 +64,7 @@ builder.Services.AddAuthentication(SessionAuthHandler.SchemeName)
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddScoped<Session>();
+builder.Services.AddSingleton(new Sources(root));
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 var app = builder.Build();
 
