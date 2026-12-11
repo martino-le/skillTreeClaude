@@ -1,0 +1,373 @@
+@page "/neu/pruefung"
+@rendermode Modes.Server
+@implements IDisposable
+@* Semesterprüfungen (wie js/exam.js): Fragen auswählen und bewerten macht der Server (POST /api/exams,
+   POST /api/exams/{id}/submit). Die Lösungen kommen erst mit der Abgabe. *@
+@inject Session Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Semesterprüfungen · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="📝 Semesterprüfungen"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null || progress == null)
+{
+  <AuthCard><p class="muted small">Lade Prüfungen …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page bz-quiz">
+    <div class="bz-card exam-modal">
+      <header class="bz-quiz-head"><h2>📝 Semesterprüfungen</h2><a class="btn" href="/neu">← Zum Skilltree</a></header>
+
+      @if (view == "setup")
+      {
+        var s = Cur;
+        var c = Counts(s);
+        var avail = c[level];
+        var n = Wanted(avail);
+        var history = progress.Exams.OrderByDescending(e => e.At, StringComparer.Ordinal).Take(12).ToList();
+        <div class="ex-setup">
+          <h3>1 · Semester</h3>
+          <div class="ex-sems">
+            @foreach (var x in semesters)
+            {
+              var b = Best(x);
+              var d = SemDone(x);
+              <button class="ex-sem @(x.Key == key ? "on" : "")" @onclick="@(() => { key = x.Key; Save(); })">
+                <b>@x.Year. Lj · @x.SemNo. Sem.</b>
+                <small>@x.Nodes.Count Skills · @Pool(x, "mix").Count Fachfragen</small>
+                <span class="bar"><span class="bar-fill" style="width:@(d)%"></span></span>
+                <small>@d % abgehakt</small>
+                @if (b != null) { <span class="ex-best g@(b.Grade)">Beste: @Game.GradeName(b.Grade) (@b.Pct %)</span> } else { <span class="ex-best none">noch keine Prüfung</span> }
+              </button>
+            }
+          </div>
+          <p class="muted small">Skills in diesem Semester: @string.Join(" · ", s.Nodes.Select(id => tree.ById[id].Title))</p>
+
+          <h3>2 · Schwierigkeit</h3>
+          <div class="fchips">
+            @foreach (var l in Quiz.Levels)
+            {
+              <button class="fchip @(level == l ? "on" : "")" disabled="@(c[l] == 0)" title="@Quiz.LevelHint[l]" @onclick="@(() => { level = l; Save(); })">@Game.Levels[l] <span class="muted">(@c[l])</span></button>
+            }
+          </div>
+          <p class="muted small">@Quiz.LevelHint[level]</p>
+
+          <h3>3 · Anzahl Fragen</h3>
+          <div class="fchips">
+            @foreach (var k in new[] { 5, 10, 15, 20, 30 })
+            {
+              <button class="fchip @(count == k.ToString() ? "on" : "")" disabled="@(k > avail)" @onclick="@(() => { count = k.ToString(); Save(); })">@k</button>
+            }
+            <button class="fchip @(count == "all" ? "on" : "")" @onclick="@(() => { count = "all"; Save(); })">Alle (@avail)</button>
+            <label class="ex-custom">eigene: <input type="number" min="1" max="@avail" value="@n" @onchange="SetCustom"></label>
+          </div>
+          <div class="p-actions">
+            <button class="btn primary" disabled="@(n == 0 || starting)" @onclick="Start">▶ Prüfung starten · @n Frage@(n == 1 ? "" : "n") · @Game.Levels[level]</button>
+            @if (Pool(s, "mix").Count > 0) { <a class="btn" href="/neu/ueben?sem=@s.Key" title="Fachfragen dieses Semesters ohne Note üben – Lösung nach jeder Frage">🎯 Erst üben</a> }
+            @if (count != "all" && n < int.Parse(count)) { <span class="muted small">Nur @avail Fragen verfügbar.</span> }
+          </div>
+
+          @if (history.Count > 0)
+          {
+            <h3>Bisherige Prüfungen</h3>
+            <table class="simple"><thead><tr><th>Datum</th><th>Semester</th><th>Stufe</th><th>Ergebnis</th><th>Note</th></tr></thead><tbody>
+              @foreach (var e in history)
+              {
+                <tr><td>@DateTime(e.At)</td><td>@e.Year. Lj · @e.Sem. Sem.</td><td>@Game.Levels.GetValueOrDefault(e.Level, e.Level)</td><td>@e.Correct/@e.Total (@e.Pct %)</td>
+                  <td><span class="ex-best g@(e.Grade)">@Game.GradeName(e.Grade)</span></td></tr>
+              }
+            </tbody></table>
+          }
+        </div>
+      }
+      else if (view == "run" && run != null)
+      {
+        var q = run.Questions[run.I];
+        var t = tree.TrackById[tree.ById[q.Node].Track];
+        var last = run.I == run.Questions.Count - 1;
+        var answered = run.Questions.Where((x, k) => x.Complete(run.Answers[k])).Count();
+        <div class="ex-run">
+          <div class="ex-top"><b>@run.Year. Lehrjahr · @run.Sem. Semester</b><span class="muted">@Game.Levels[run.Level] · Frage @(run.I + 1) von @run.Questions.Count · @answered beantwortet</span></div>
+          <div class="bar"><div class="bar-fill" style="width:@(Progress.Pct(run.I + 1, run.Questions.Count))%"></div></div>
+          <div class="ex-dots">
+            @for (var k = 0; k < run.Questions.Count; k++)
+            {
+              var kk = k;
+              var st = run.Questions[k].Complete(run.Answers[k]) ? "ans" : Question.Started(run.Answers[k]) ? "part" : "";
+              <button class="ex-dot @(k == run.I ? "cur" : "") @st" title="Frage @(k + 1)" @onclick="@(() => run.I = kk)">@(k + 1)</button>
+            }
+          </div>
+          <div class="ex-card">
+            <div class="ex-meta">
+              <span class="chip" style="border-color:@t.Color;color:@t.Color">@t.Name</span>
+              <span class="ex-diff" title="Schwierigkeit: @Game.Levels.GetValueOrDefault(q.D.ToString(), q.D.ToString())">@Quiz.Dots(q.D)</span>
+              @if (q.Type != "single") { <span class="chip qv-type" title="Fragetyp">@Question.TypeLabels[q.Type]</span> }
+            </div>
+            <QuestionView Q="q" Answer="run.Answers[run.I]" OnChange="@(a => run.Answers[run.I] = a)" />
+          </div>
+          <div class="p-actions">
+            <button class="btn" disabled="@(run.I == 0)" @onclick="@(() => run.I--)">← Zurück</button>
+            <button class="btn" @onclick="@(() => confirmCancel = true)">Abbrechen</button>
+            <span class="grow"></span>
+            @if (last) { <button class="btn primary" disabled="@submitting" @onclick="AskSubmit">Abgeben</button> }
+            else { <button class="btn primary" @onclick="@(() => run.I++)">Weiter →</button> }
+          </div>
+          <p class="kbd-hint">Tastatur: <kbd>1</kbd>–<kbd>@q.Order.Count</kbd> Antwort wählen · <kbd>Enter</kbd> weiter · <kbd>←</kbd><kbd>→</kbd> blättern · <kbd>Esc</kbd> abbrechen</p>
+        </div>
+      }
+      else if (view == "result" && result != null)
+      {
+        var r = result;
+        var perNode = r.Questions.Select((q, i) => (q.Node, Ok: q.IsCorrect(r.Answers[i], r.Sols[i])))
+          .GroupBy(x => x.Node).Select(g => (Id: g.Key, Ok: g.Count(x => x.Ok), N: g.Count())).ToList();
+        var weak = perNode.Where(x => x.Ok < x.N).OrderBy(x => (double)x.Ok / x.N).ToList();
+        var strong = perNode.Where(x => x.Ok == x.N).ToList();
+        <div class="ex-result">
+          <div class="ex-score">
+            <div class="ex-grade g@(r.Rec.Grade)">@Game.GradeName(r.Rec.Grade)</div>
+            <div><b>@r.Rec.Correct von @r.Rec.Total</b> richtig · @r.Rec.Pct %<br><span class="muted">@r.Rec.Year. Lehrjahr · @r.Rec.Sem. Semester · @Game.Levels.GetValueOrDefault(r.Rec.Level, r.Rec.Level)</span></div>
+          </div>
+          <p class="muted small">Notenschlüssel: ab 89 % Sehr gut · ab 76 % Gut · ab 63 % Befriedigend · ab 50 % Genügend</p>
+          @if (weak.Count > 0)
+          {
+            <h3>Wiederholen</h3>
+            <div class="links">@foreach (var w in weak) { <a class="link partial" href="@SkillLink(w.Id)"><span class="dot"></span>@tree.ById[w.Id].Title <span class="muted">@w.Ok/@w.N</span></a> }</div>
+          }
+          @if (strong.Count > 0)
+          {
+            <h3>Sicher</h3>
+            <div class="links">@foreach (var w in strong) { <a class="link done" href="@SkillLink(w.Id)"><span class="dot"></span>@tree.ById[w.Id].Title <span class="muted">@w.Ok/@w.N</span></a> }</div>
+          }
+          <h3>Auswertung</h3>
+          <ol class="ex-review">
+            @for (var i = 0; i < r.Questions.Count; i++)
+            {
+              var q = r.Questions[i];
+              var a = r.Answers[i];
+              var ok = q.IsCorrect(a, r.Sols[i]);
+              <li class="@(ok ? "right" : "wrong")">
+                <div class="qq">@q.Text</div>
+                <div class="small">
+                  @if (ok) { <text>✓ @q.AnswerText(r.Sols[i])</text> }
+                  else { @(a == null ? "✗ nicht beantwortet" : "✗ Deine Antwort: " + q.AnswerText(a))<br><text>✓ Richtig: </text><b>@q.AnswerText(r.Sols[i])</b> }
+                </div>
+                <a class="chip linkchip" href="@SkillLink(q.Node)">@tree.ById[q.Node].Title</a>
+              </li>
+            }
+          </ol>
+          <div class="p-actions">
+            <button class="btn primary" disabled="@starting" @onclick="Start">↻ Nochmal (neue Fragen)</button>
+            <button class="btn" @onclick="@(() => view = "setup")">Andere Prüfung</button>
+          </div>
+        </div>
+      }
+    </div>
+  </main>
+
+  @if (confirmSubmit > 0 || confirmCancel)
+  {
+    <div class="modal-backdrop" @onclick="@(() => { confirmSubmit = 0; confirmCancel = false; })">
+      <div class="modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>@(confirmCancel ? "Prüfung abbrechen?" : "Trotzdem abgeben?")</h2></header>
+        <div class="modal-body">
+          @if (confirmCancel)
+          {
+            <p>Deine Antworten gehen verloren.</p>
+            <div class="p-actions"><button class="btn danger" @onclick="Cancel">Abbrechen</button><button class="btn" @onclick="@(() => confirmCancel = false)">Weiter prüfen</button></div>
+          }
+          else
+          {
+            <p>@confirmSubmit Frage@(confirmSubmit == 1 ? " ist" : "n sind") noch unbeantwortet.</p>
+            <div class="p-actions"><button class="btn primary" @onclick="Submit">Abgeben</button><button class="btn" @onclick="@(() => confirmSubmit = 0)">Zurück zur Prüfung</button></div>
+          }
+        </div>
+      </div>
+    </div>
+  }
+  <div class="toasts" aria-live="polite">
+    @foreach (var t in toasts) { <div class="toast @t.Cls"><span class="ic">@t.Icon</span><span>@t.Text</span></div> }
+  </div>
+}
+
+@code {
+    sealed record Sem(string Key, int Year, int SemNo, List<string> Nodes);
+    sealed class Run
+    {
+        public required string Id;
+        public int Year, Sem;
+        public string Level = "2";
+        public List<Question> Questions = [];
+        public List<List<int>?> Answers = [];
+        public int I;
+    }
+    sealed record ResultView(ExamResult Rec, List<Question> Questions, List<List<int>?> Answers, List<List<int>?> Sols);
+    sealed record Toast(string Icon, string Text, string Cls);
+
+    [SupplyParameterFromQuery(Name = "sem")] public string? QSem { get; set; }
+
+    TreeModel? tree;
+    Progress? progress;
+    List<ProfileInfo> profiles = [];
+    List<Question> all = [];
+    List<Sem> semesters = [];
+    string? error, key;
+    string view = "setup", level = "2", count = "10";
+    Run? run;
+    ResultView? result;
+    bool starting, submitting, confirmCancel;
+    int confirmSubmit;
+    readonly List<Toast> toasts = [];
+    DotNetObjectReference<Exam>? selfRef;
+
+    static readonly System.Globalization.CultureInfo De = System.Globalization.CultureInfo.GetCultureInfo("de-AT");
+    static string DateTime(string iso) => DateTimeOffset.TryParse(iso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d) ? d.ToLocalTime().ToString("dd.MM.yyyy HH:mm", De) : "";
+    static string SkillLink(string id) => "/neu?skill=" + Uri.EscapeDataString(id);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        try
+        {
+            var raw = (JsonObject)Session.Call("GET", "/api/tree")!["tree"]!;
+            tree = TreeModel.From(raw);
+            all = Quiz.Questions(raw);
+            semesters = SkillTree.Domain.Shared.Semesters(raw)
+                .Select(s => new Sem($"{s.Year}-{s.Sem}", s.Year, s.Sem, s.Nodes.Select(n => n["id"]?.ToString() ?? "").ToList())).ToList();
+            if (semesters.Count == 0) { error = "Im Skilltree gibt es keine Semester."; return; }
+            if (Session.IsTrainer) profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            progress = Progress.From(Session.Call("GET", "/api/progress/" + Uri.EscapeDataString(user.Id)));
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || tree == null) return;
+        try
+        {
+            if (JsonNode.Parse(await JS.InvokeAsync<string?>("stNeu.lsGet", "st-exam-cfg") ?? "null") is JsonObject c)
+            {
+                key = c["key"]?.ToString();
+                if (c["level"]?.ToString() is string l && Quiz.Levels.Contains(l)) level = l;
+                if (c["count"]?.ToString() is string n && (n == "all" || int.TryParse(n, out var nv) && nv > 0)) count = n;
+            }
+        }
+        catch (System.Text.Json.JsonException) { }
+        if (QSem != null && semesters.Any(s => s.Key == QSem)) key = QSem;
+        if (key == null || semesters.All(s => s.Key != key))
+            key = (semesters.FirstOrDefault(s => SemDone(s) is > 0 and < 100) ?? semesters.FirstOrDefault(s => SemDone(s) < 100) ?? semesters[0]).Key;
+        selfRef = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("stNeu.keys", selfRef, "quiz");
+        StateHasChanged();
+    }
+
+    void Save()
+    {
+        var c = new JsonObject { ["key"] = key, ["level"] = level, ["count"] = count == "all" ? "all" : JsonValue.Create(int.Parse(count)) };
+        _ = JS.InvokeVoidAsync("stNeu.lsSet", "st-exam-cfg", c.ToJsonString()).AsTask();
+    }
+
+    Sem Cur => semesters.FirstOrDefault(s => s.Key == key) ?? semesters[0];
+    List<Question> Pool(Sem s, string lv)
+    {
+        var set = s.Nodes.ToHashSet();
+        return all.Where(q => set.Contains(q.Node) && (lv == "mix" || q.D.ToString() == lv)).ToList();
+    }
+    Dictionary<string, int> Counts(Sem s) => Quiz.Levels.ToDictionary(l => l, l => Pool(s, l).Count);
+    int Wanted(int avail) => count == "all" ? avail : Math.Min(int.Parse(count), avail);
+    int SemDone(Sem s)
+    {
+        var ns = s.Nodes.Select(id => tree!.ById[id]).ToList();
+        return Progress.Pct(ns.Sum(progress!.DoneCount), ns.Sum(n => n.Reqs.Count));
+    }
+    ExamResult? Best(Sem s) => progress!.Exams.Where(e => e.Year == s.Year && e.Sem == s.SemNo).OrderByDescending(e => e.Pct).ThenBy(e => e.Grade).FirstOrDefault();
+
+    void SetCustom(ChangeEventArgs e)
+    {
+        count = Math.Max(1, int.TryParse(e.Value?.ToString(), out var v) ? v : 1).ToString();
+        Save();
+    }
+
+    void Start()
+    {
+        var s = Cur;
+        var n = Wanted(Counts(s)[level]);
+        if (n == 0 || starting) return;
+        starting = true;
+        try
+        {
+            var r = Session.Call("POST", "/api/exams", new JsonObject { ["year"] = s.Year, ["sem"] = s.SemNo, ["level"] = level, ["count"] = n })!;
+            var qs = (r["questions"] as JsonArray ?? []).OfType<JsonObject>().Select(q => Question.From(q).Shuffled()).ToList();
+            run = new Run
+            {
+                Id = r["id"]!.ToString(), Year = s.Year, Sem = s.SemNo, Level = r["level"]?.ToString() ?? level,
+                Questions = qs, Answers = qs.Select(_ => (List<int>?)null).ToList()
+            };
+            view = "run";
+        }
+        catch (ApiError e) { ShowToast("⚠️", "Prüfung konnte nicht gestartet werden: " + e.Message, "err"); }
+        finally { starting = false; }
+    }
+
+    void AskSubmit()
+    {
+        var open = run!.Questions.Where((q, k) => !q.Complete(run.Answers[k])).Count();
+        if (open > 0) confirmSubmit = open; else Submit();
+    }
+
+    void Submit()
+    {
+        confirmSubmit = 0;
+        if (run == null || submitting) return;
+        submitting = true;
+        try
+        {
+            var sent = new JsonObject();
+            var answers = run.Questions.Select((q, k) => q.Complete(run.Answers[k]) ? run.Answers[k] : null).ToList();
+            for (var k = 0; k < answers.Count; k++) if (answers[k] != null) sent[k.ToString()] = run.Questions[k].ToJson(answers[k]);
+            var r = Session.Call("POST", $"/api/exams/{Uri.EscapeDataString(run.Id)}/submit", new JsonObject { ["answers"] = sent })!;
+            int I(JsonNode? n) => int.TryParse(n?.ToString(), out var v) ? v : 0;
+            var rec = (JsonObject)r["rec"]!;
+            var er = new ExamResult(I(rec["year"]), I(rec["sem"]), rec["level"]?.ToString() ?? "", I(rec["correct"]), I(rec["total"]), I(rec["pct"]), I(rec["grade"]), rec["at"]?.ToString() ?? "");
+            var sols = (r["review"] as JsonArray ?? []).Select(x => Question.FromJson(x?["answer"])).ToList();
+            result = new ResultView(er, run.Questions, answers, sols);
+            progress!.Exams.Add(er);
+            run = null;
+            view = "result";
+        }
+        catch (ApiError e) { ShowToast("⚠️", "Abgabe fehlgeschlagen: " + e.Message, "err"); }
+        finally { submitting = false; }
+    }
+
+    void Cancel() { confirmCancel = false; run = null; view = "setup"; }
+
+    [JSInvokable]
+    public void Key(string key, string code, bool shift, bool mod)
+    {
+        if (view != "run" || run == null) return;
+        if (confirmSubmit > 0 || confirmCancel) { if (key == "Escape") { confirmSubmit = 0; confirmCancel = false; StateHasChanged(); } return; }
+        var q = run.Questions[run.I];
+        if (key.Length == 1 && key[0] is >= '1' and <= '9' && key[0] - '1' < q.Order.Count) run.Answers[run.I] = q.Pick(run.Answers[run.I], q.Order[key[0] - '1']);
+        else if (key == "Enter") { if (run.I == run.Questions.Count - 1) AskSubmit(); else run.I++; }
+        else if (key == "ArrowRight" && run.I < run.Questions.Count - 1) run.I++;
+        else if (key == "ArrowLeft" && run.I > 0) run.I--;
+        else if (key == "Escape") confirmCancel = true;
+        StateHasChanged();
+    }
+
+    void ShowToast(string icon, string text, string cls)
+    {
+        var t = new Toast(icon, text, cls);
+        toasts.Add(t);
+        _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }));
+    }
+
+    public void Dispose() => selfRef?.Dispose();
+}

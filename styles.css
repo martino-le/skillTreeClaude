@@ -751,3 +751,6 @@ a.btn { text-decoration: none; display: inline-block; }
 .bz-file:hover { background: var(--surface-2); }
 .bz-file input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 table.keys td { padding: 4px 10px 4px 0; vertical-align: top; }
+.bz-quiz .bz-card { max-width: 860px; margin: 0 auto; }
+.bz-quiz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.bz-quiz-head h2 { margin: 0; }

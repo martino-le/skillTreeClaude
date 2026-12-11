@@ -49,7 +49,7 @@
         {
           var list = Progress.Exams.Where(e => e.Year == y && e.Sem == sm).ToList();
           var best = list.OrderByDescending(e => e.Pct).FirstOrDefault();
-          <a class="ex-mini-cell @(best != null ? "g" + best.Grade : "")" href="/?open=exam" title="@y. Lj · @sm. Semester@(best != null ? $" – beste: {Game.GradeName(best.Grade)} ({best.Pct} %), {list.Count} Versuch(e)" : " – noch keine Prüfung")">
+          <a class="ex-mini-cell @(best != null ? "g" + best.Grade : "")" href="/neu/pruefung?sem=@(y)-@(sm)" title="@y. Lj · @sm. Semester@(best != null ? $" – beste: {Game.GradeName(best.Grade)} ({best.Pct} %), {list.Count} Versuch(e)" : " – noch keine Prüfung")">
             <b>@y.@sm</b><small>@(best != null ? best.Pct + " %" : "–")</small></a>
         }
       </div>

@@ -143,8 +143,8 @@
 @if (Own && n.QuestionCount > 0)
 {
   <h3>🎯 Üben</h3>
-  <div class="pr-block"><span class="small">@n.QuestionCount Prüfungsfrage@(n.QuestionCount == 1 ? "" : "n")</span>
-    <a class="btn small primary" href="/?open=practice">▶ Fragen üben (bisherige Oberfläche)</a></div>
+  <div class="pr-block"><span class="small">Übungs- und Prüfungsfragen ohne Note, mit Lösung nach jeder Antwort</span>
+    <a class="btn small primary" href="/neu/ueben?skill=@Uri.EscapeDataString(n.Id)">▶ Fragen üben</a></div>
 }
 @if (n.Resources.Count > 0)
 {
