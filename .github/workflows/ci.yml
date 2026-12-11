@@ -25,8 +25,11 @@ jobs:
       - name: pdftotext installieren (Lehrplantexte gegen die PDFs prüfen)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      # Den wörtlichen Vergleich mit den PDFs nur mit poppler (Linux): das unter Windows vorinstallierte
+      # pdftotext liest manche Passagen anders, der Vergleich schlüge dort fälschlich fehl
       - name: Herkunft der Anforderungen prüfen
-        run: node tools/check-sources.js
+        shell: bash
+        run: node tools/check-sources.js ${{ runner.os != 'Linux' && '--no-pdf' || '' }}
       - name: Antwortlängen der Fragen prüfen
         run: node tools/check-questions.js
       - name: Syntax aller Skripte prüfen
