@@ -31,7 +31,7 @@ const EXAM_TTL_MS = 24 * 3600e3;
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8" };
 // Nur diese Dateien werden ausgeliefert – content.js, exam-questions.js und skills.js (mit Lösungen) bleiben am Server
-const STATIC_RE = /^\/(index\.html|styles\.css|lehrstoff\.js|js\/[\w-]+\.js)$/;
+const STATIC_RE = /^\/(index\.html|styles\.css|lehrstoff\.js|lehrplan\.js|js\/[\w-]+\.js)$/;
 const SEC_HEADERS = { "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" };
 
 const httpError = (status, error, extra = {}) => Object.assign(new Error(error), { status, extra });
@@ -43,7 +43,12 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   const store = DB.open(dataDir, { log });
   const { users } = store;
 
-  // Standardfragen aus den Dateien abgleichen (ändert nichts, was im Editor bearbeitet wurde)
+  // Neue Standard-Skills (skills.js, „since“) übernehmen und Standardfragen aus den Dateien abgleichen
+  // (beides ändert nichts, was im Editor bearbeitet wurde)
+  try {
+    const s = Sync.applySkills(store, loadDefaultTree());
+    if (s.added.length) log(`Skilltree auf Version ${s.to} erweitert: ${s.added.length} neue Skills, ${s.tracks.length} neue Bereiche, ${s.links.length} neue Abhängigkeiten.`);
+  } catch (e) { log("Übernahme neuer Standard-Skills fehlgeschlagen:", e.message); }
   try {
     const p = Sync.apply(store, loadDefaultTree());
     if (p.changes) log(`Standardfragen abgeglichen: ${p.added.length} neu, ${p.updated.length} aktualisiert, ${p.removed.length} entfernt.`);
@@ -155,11 +160,13 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     need(new Set(options.map((o) => o.toLowerCase())).size === options.length, 400, "Antworten doppelt");
     const answer = Number(b.answer);
     need(Number.isInteger(answer) && answer >= 0 && answer < options.length, 400, "Richtige Antwort fehlt");
-    return { q, options, answer, kind: b.kind === "exam" ? "exam" : "quiz", d: [1, 2, 3].includes(Number(b.d)) ? Number(b.d) : 2 };
+    return { q, options, answer, kind: b.kind === "quiz" ? "quiz" : "exam", d: [1, 2, 3, 4].includes(Number(b.d)) ? Number(b.d) : 2 };
   }
 
   // ── Modell des aktuellen Baums (für Prüfungen) ─────────
-  const sanitizeTree = (t) => ({ ...t, nodes: t.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })), exam: n.exam.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })) })) });
+  // Für Lehrlinge: Fragen ohne Lösung (Typ und Zahl der Lücken bleiben, damit der Browser sie anzeigen kann)
+  const publicQ = (x) => Shared.cleanQ(x, { withAnswer: false });
+  const sanitizeTree = (t) => ({ ...t, nodes: t.nodes.map((n) => ({ ...n, quiz: n.quiz.map(publicQ), exam: n.exam.map(publicQ) })) });
 
   // ── Routen ─────────────────────────────────────────────
   async function api(req, res, p) {
@@ -169,7 +176,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
 
     // Anmeldung
     if (p === "/api/session" && m === "GET") {
-      return ok({ user: publicUser(getUser(req)), setup: { trainerExists: users.trainerExists(), pinSet: pinIsSet() }, settings: { quizRequired: !!store.getMeta("quiz_required", true) } });
+      return ok({ user: publicUser(getUser(req)), setup: { trainerExists: users.trainerExists(), pinSet: pinIsSet() } });
     }
     if (p === "/api/login" && m === "POST") {
       guardFails(req);
@@ -215,13 +222,6 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     const user = getUser(req);
     if (!user) throw httpError(401, "Bitte anmelden");
 
-    // Einstellungen für alle (nur Trainer)
-    if (p === "/api/settings" && m === "PUT") {
-      requireTrainer(user);
-      const b = await readBody(req);
-      if (typeof b.quizRequired === "boolean") store.setMeta("quiz_required", b.quizRequired);
-      return ok({ quizRequired: !!store.getMeta("quiz_required", true) });
-    }
 
     // Konten
     if (p === "/api/accounts" && m === "POST") {
@@ -290,9 +290,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       if (m === "GET") return ok(store.getState(target.id));
       if (m === "PATCH") return ok(patchProgress(target, await readBody(req)));
       if (m === "DELETE") {
-        // Zurücksetzen: Haken, Notizen und bestandene Quizzes (Prüfungsergebnisse bleiben)
+        // Zurücksetzen: Haken, Markierungen, Notizen und Übungsstatistik (Prüfungsergebnisse bleiben)
         store.tx(() => {
-          for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
+          for (const t of ["checks", "seen", "notes", "practice", "practiced", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, target.id);
           users.touch(target.id);
         });
         return ok(store.getState(target.id));
@@ -305,11 +305,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
     }
 
-    // Quiz (nur für sich selbst; Bewertung am Server)
-    if ((r = p.match(/^\/api\/quiz\/([^/]+)$/)) && m === "POST") {
-      need(NODE_RE.test(r[1]), 400, "Ungültiger Skill");
-      return ok(gradeQuiz(user, r[1], await readBody(req)));
-    }
+
+    // Übungsmodus: eine Antwort prüfen (nur für sich selbst, nicht benotet)
+    if (p === "/api/practice/check" && m === "POST") return ok(checkPractice(user, await readBody(req)));
 
     // Semesterprüfungen
     if (p === "/api/exams" && m === "POST") return ok(startExam(user, await readBody(req)), 201);
@@ -401,15 +399,17 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   }
 
   // ── Fortschritt in einzelnen Änderungen ────────────────
-  // body: { checks: { set: [reqId], unset: [reqId] }, notes: { upsert: { reqId: { text, links } }, remove: [reqId] }, settings: { autoCollapse, collapsed } }
+  // body: { checks: { set: [reqId], unset: [reqId] }, seen: { set: [reqId|skillId], unset: [...] }, notes: { upsert: { reqId: { text, links } }, remove: [reqId] }, settings: { autoCollapse, collapsed } }
   function patchProgress(target, b) {
     const set = Array.isArray(b.checks && b.checks.set) ? b.checks.set : [];
     const unset = Array.isArray(b.checks && b.checks.unset) ? b.checks.unset : [];
     const upsert = b.notes && b.notes.upsert && typeof b.notes.upsert === "object" ? b.notes.upsert : {};
     const remove = Array.isArray(b.notes && b.notes.remove) ? b.notes.remove : [];
-    need(set.length + unset.length + Object.keys(upsert).length + remove.length <= 2000, 413, "Zu viele Änderungen auf einmal");
+    const seenSet = Array.isArray(b.seen && b.seen.set) ? b.seen.set : [];
+    const seenUnset = Array.isArray(b.seen && b.seen.unset) ? b.seen.unset : [];
+    need(set.length + unset.length + Object.keys(upsert).length + remove.length + seenSet.length + seenUnset.length <= 2000, 413, "Zu viele Änderungen auf einmal");
     const t = now();
-    const checked = {};
+    const checked = {}, seen = {};
     store.tx(() => {
       for (const id of set) {
         need(typeof id === "string" && REQ_RE.test(id) && store.reqExists(id), 400, `Unbekannte Anforderung: ${id}`);
@@ -417,6 +417,16 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
         checked[id] = store.get("SELECT checked_at FROM checks WHERE user_id = ? AND req_id = ?", target.id, id).checked_at;
       }
       for (const id of unset) if (typeof id === "string") store.run("DELETE FROM checks WHERE user_id = ? AND req_id = ?", target.id, id);
+      // „Angeschaut“: Anforderung oder Skill gelesen, aber noch nicht erledigt
+      for (const id of seenUnset) if (typeof id === "string") store.run("DELETE FROM seen WHERE user_id = ? AND item_id = ?", target.id, id);
+      for (const id of seenSet) {
+        need(typeof id === "string" && REQ_RE.test(id) && (store.reqExists(id) || store.get("SELECT 1 FROM skills WHERE id = ?", id)), 400, `Unbekannte Anforderung oder unbekannter Skill: ${id}`);
+        if (store.reqExists(id) && store.get("SELECT 1 FROM checks WHERE user_id = ? AND req_id = ?", target.id, id)) continue; // schon erledigt
+        store.run("INSERT OR IGNORE INTO seen (user_id, item_id, seen_at) VALUES (?, ?, ?)", target.id, id, t);
+        seen[id] = store.get("SELECT seen_at FROM seen WHERE user_id = ? AND item_id = ?", target.id, id).seen_at;
+      }
+      // Erledigt schlägt „angeschaut“: abgehakte Anforderungen verlieren die Markierung
+      for (const id of set) store.run("DELETE FROM seen WHERE user_id = ? AND item_id = ?", target.id, id);
       for (const [id, v] of Object.entries(upsert)) {
         need(REQ_RE.test(id), 400, "Ungültige Anforderung");
         const text = str(v && v.text, 20000);
@@ -439,68 +449,85 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
       users.touch(target.id);
     });
-    return { ok: true, checked, savedAt: t };
+    return { ok: true, checked, seen, savedAt: t };
   }
 
   function importProgress(id, raw) {
     need(raw && typeof raw === "object" && raw.checked && typeof raw.checked === "object", 400, "Feld „checked“ fehlt");
     store.backup(path.join(dataDir, "backups", "db"));
     store.tx(() => {
-      for (const t of ["checks", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, id);
+      for (const t of ["checks", "seen", "notes", "quiz_results"]) store.run(`DELETE FROM ${t} WHERE user_id = ?`, id);
       for (const [rid, at] of Object.entries(raw.checked)) if (at && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO checks (user_id, req_id, checked_at) VALUES (?, ?, ?)", id, rid, typeof at === "string" ? at : now());
+      for (const [iid, at] of Object.entries(raw.seen && typeof raw.seen === "object" ? raw.seen : {})) if (at && REQ_RE.test(iid) && !raw.checked[iid]) store.run("INSERT OR IGNORE INTO seen (user_id, item_id, seen_at) VALUES (?, ?, ?)", id, iid, typeof at === "string" ? at : now());
       for (const [rid, v] of Object.entries(raw.notes || {})) if (v && REQ_RE.test(rid)) store.run("INSERT OR IGNORE INTO notes (user_id, req_id, text, links, updated_at) VALUES (?, ?, ?, ?, ?)", id, rid, str(v.text, 20000), JSON.stringify(Array.isArray(v.links) ? v.links : []), v.at || now());
       for (const [sid, v] of Object.entries(raw.quiz || {})) if (v && v.passed && NODE_RE.test(sid)) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", id, sid, v.at || now(), v.score ?? null, v.total ?? null);
       users.touch(id);
     });
   }
 
-  // ── Quiz bewerten ──────────────────────────────────────
-  function gradeQuiz(user, skillId, b) {
-    need(store.get("SELECT 1 FROM skills WHERE id = ?", skillId), 404, "Skill nicht gefunden");
-    const qs = store.questionsOf(skillId, "quiz");
-    need(qs.length, 400, "Dieser Skill hat kein Quiz");
-    const checked = store.checkedSet(user.id);
-    need(store.reqsOfSkill(skillId).every((id) => checked.has(id)), 409, "Das Quiz ist erst verfügbar, wenn alle Anforderungen abgehakt sind");
-    const answers = b.answers && typeof b.answers === "object" ? b.answers : {};
-    need(qs.every((q) => Number.isInteger(answers[q.id])), 400, "Bitte alle Fragen beantworten (oder Quiz neu laden – die Fragen wurden geändert)");
-    const results = Object.fromEntries(qs.map((q) => [q.id, answers[q.id] === q.answer]));
-    const correct = Object.values(results).filter(Boolean).length;
-    const passed = correct === qs.length;
+  // ── Übungsmodus ────────────────────────────────────────
+  // Der Browser kennt die Fragen ohne Lösungen. Hier wird eine Antwort geprüft und die richtige
+  // sofort zurückgegeben – zum Lernen, ohne Note, ohne XP. Pro Frage wird mitgezählt, damit sich
+  // falsch beantwortete Fragen gezielt wiederholen lassen.
+  // Lernblöcke: jede Frage startet in Block 1. Richtig → ein Block weiter (höchstens 5),
+  // falsch → zurück in Block 1. Block 5 heißt „fertig“.
+  const BOXES = 5;
+  function checkPractice(user, b) {
+    const id = typeof b.id === "string" ? b.id : "";
+    need(id && id.length <= 80, 400, "Frage fehlt");
+    const q = store.questionById(id);
+    need(q, 404, "Diese Frage gibt es nicht (mehr)");
+    const given = Shared.sanitizeAnswer(q, b.answer);
+    need(given != null, 400, "Ungültige Antwort");
+    const correct = Shared.isCorrect(q, given);
     const t = now();
-    store.tx(() => {
-      store.run("INSERT INTO quiz_attempts (user_id, skill_id, correct, total, passed, at) VALUES (?, ?, ?, ?, ?, ?)", user.id, skillId, correct, qs.length, passed ? 1 : 0, t);
-      if (passed) store.run("INSERT OR IGNORE INTO quiz_results (user_id, skill_id, passed_at, score, total) VALUES (?, ?, ?, ?, ?)", user.id, skillId, t, correct, qs.length);
-      users.touch(user.id);
-    });
-    const res = store.get("SELECT passed_at, score, total FROM quiz_results WHERE user_id = ? AND skill_id = ?", user.id, skillId);
+    const prev = store.get("SELECT box FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
+    const fromBox = prev ? prev.box : 1;
+    const box = correct ? Math.min(BOXES, fromBox + 1) : 1;
+    store.run(`INSERT INTO practice (user_id, question_id, n, ok, last_ok, last_at, box) VALUES (?, ?, 1, ?, ?, ?, ?)
+               ON CONFLICT (user_id, question_id) DO UPDATE SET n = n + 1, ok = ok + excluded.ok, last_ok = excluded.last_ok,
+               last_at = excluded.last_at, box = excluded.box`,
+      user.id, id, correct ? 1 : 0, correct ? 1 : 0, t, box);
+    const s = store.get("SELECT n, ok, last_ok, last_at, box FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
+    // „🎯 Geübt“: sind jetzt alle Fragen des Skills zuletzt richtig, einmalig vermerken – danach bleibt die Markierung
+    let practiced = store.get("SELECT practiced_at FROM practiced WHERE user_id = ? AND skill_id = ?", user.id, q.skill);
+    let newlyPracticed = false;
+    if (!practiced && correct) {
+      const c = store.get(`SELECT COUNT(*) AS total, SUM(CASE WHEN p.last_ok = 1 THEN 1 ELSE 0 END) AS ok
+                           FROM questions q LEFT JOIN practice p ON p.question_id = q.id AND p.user_id = ?
+                           WHERE q.skill_id = ?`, user.id, q.skill);
+      if (c.total > 0 && c.ok === c.total) {
+        store.run("INSERT OR IGNORE INTO practiced (user_id, skill_id, practiced_at) VALUES (?, ?, ?)", user.id, q.skill, t);
+        practiced = { practiced_at: t };
+        newlyPracticed = true;
+      }
+    }
     return {
-      results, correct, total: qs.length, passed,
-      // Richtige Antworten erst, wenn alles stimmt – sonst ließe sich das Quiz durch Ausprobieren lösen
-      solution: passed ? Object.fromEntries(qs.map((q) => [q.id, q.answer])) : null,
-      quiz: res ? { passed: true, at: res.passed_at, score: res.score, total: res.total } : null
+      correct, answer: Shared.solution(q), stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at, box: s.box },
+      fromBox, box: s.box, finished: s.box === BOXES && fromBox < BOXES,
+      skill: q.skill, practiced: practiced ? practiced.practiced_at : null, newlyPracticed
     };
   }
 
   // ── Semesterprüfungen ──────────────────────────────────
   function startExam(user, b) {
     const year = Number(b.year), sem = Number(b.sem);
-    const level = ["1", "2", "3", "mix"].includes(String(b.level)) ? String(b.level) : "2";
-    const gen = !!b.gen;
+    const level = ["1", "2", "3", "4", "mix"].includes(String(b.level)) ? String(b.level) : "2";
     const model = Shared.buildModel(store.readTree());
     const semester = Shared.semesters(model).find((s) => s.year === year && s.sem === sem);
     need(semester, 400, "Unbekanntes Semester");
-    const pool = Shared.examPool(model, semester, level, gen);
+    const pool = Shared.examPool(model, semester, level);
     const count = b.count === "all" ? pool.length : Math.max(1, Math.min(Number(b.count) || 10, pool.length, 100));
     need(pool.length, 400, "Für diese Auswahl gibt es keine Fragen");
-    const questions = Shared.pickQuestions(pool, count).map((q) => ({ q: q.q, options: q.options, answer: q.answer, d: q.d, node: q.node, kind: q.kind }));
+    const questions = Shared.pickQuestions(pool, count).map((q) => ({ ...Shared.cleanQ(q), d: q.d, node: q.node, kind: q.kind }));
     const id = "x" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
     store.tx(() => {
       // Alte, nie abgegebene Prüfungen aufräumen
       store.run("DELETE FROM exam_attempts WHERE user_id = ? AND status = 'running' AND started_at < ?", user.id, new Date(Date.now() - EXAM_TTL_MS).toISOString());
       store.run("INSERT INTO exam_attempts (id, user_id, year, sem, level, gen, status, questions, started_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)",
-        id, user.id, year, sem, level, gen ? 1 : 0, JSON.stringify(questions), now());
+        id, user.id, year, sem, level, 0, JSON.stringify(questions), now());
     });
-    return { id, year, sem, level, gen, questions: questions.map(({ answer, ...q }) => q) };
+    return { id, year, sem, level, questions: questions.map(({ answer, answers, ...q }) => q) };
   }
 
   function submitExam(user, id, b) {
@@ -511,8 +538,8 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     const questions = JSON.parse(row.questions);
     const raw = b.answers && typeof b.answers === "object" ? b.answers : {};
     const answers = {};
-    questions.forEach((q, i) => { const a = raw[i]; if (Number.isInteger(a) && a >= 0 && a < q.options.length) answers[i] = a; });
-    const correct = questions.filter((q, i) => answers[i] === q.answer).length;
+    questions.forEach((q, i) => { const a = Shared.sanitizeAnswer(q, raw[i]); if (a != null) answers[i] = a; });
+    const correct = questions.filter((q, i) => answers[i] != null && Shared.isCorrect(q, answers[i])).length;
     const total = questions.length;
     const p = Shared.pct(correct, total);
     const g = Shared.gradeOf(p).g;
@@ -524,7 +551,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     });
     return {
       rec: { id, year: row.year, sem: row.sem, level: row.level, gen: !!row.gen, correct, total, pct: p, grade: g, at: t },
-      review: questions.map((q, i) => ({ answer: q.answer, given: answers[i] ?? null }))
+      review: questions.map((q, i) => ({ answer: Shared.solution(q), given: answers[i] ?? null }))
     };
   }
 

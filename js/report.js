@@ -12,7 +12,6 @@
     const done = T.nodes.reduce((a, n) => a + ST.doneCount(n, s), 0);
     const mastered = T.nodes.filter((n) => ST.isDone(n, s)).length;
     const lv = G.level(s), rk = G.rank(s);
-    const quizzes = T.nodes.filter((n) => ST.hasQuiz(n) && s.quiz[n.id] && s.quiz[n.id].passed).length;
     const defs = Object.fromEntries(G.definitions().map((d) => [d.id, d]));
     const ach = Object.entries(s.achievements).filter(([id]) => defs[id]).sort((a, b) => (a[1] < b[1] ? -1 : 1));
 
@@ -32,20 +31,18 @@
       const skills = T.nodes.filter((n) => n.year === y).map((n) => {
         const c = ST.doneCount(n, s);
         const at = ST.completedAt(n, s);
-        const q = s.quiz[n.id];
         const rows = n.reqs.map((r) => {
           const on = s.checked[r.id];
           const note = s.notes[r.id];
           const links = note && note.links.length ? `<div class="links">${note.links.map((l) => `<a href="${esc(l.url)}">${esc(l.label || l.url)}</a>`).join(" · ")}</div>` : "";
           return `<tr class="${on ? "done" : "open"}">
-            <td class="mark">${on ? "✔" : "☐"}</td>
-            <td>${esc(r.t)}<div class="meta">${[`${r.lj}. Lj`, r.wo, r.wann, r.wer && `Wer: ${r.wer}`, r.src != null ? `Lehrstoff Zeile ${[].concat(r.src).join(", ")}` : "eigene Anforderung"].filter(Boolean).map(esc).join(" · ")}</div></td>
+            <td class="mark">${on ? "✔" : s.seen && s.seen[r.id] ? "◐" : "☐"}</td>
+            <td>${esc(r.t)}<div class="meta">${[`${r.lj}. Lj`, r.wo, r.wann, r.wer && `Wer: ${r.wer}`, ST.srcLabel(r) || "eigene Anforderung"].filter(Boolean).map(esc).join(" · ")}</div></td>
             <td class="date">${on ? fmtDate(on) : "–"}</td>
             <td>${note && note.text ? `<div class="note">${esc(note.text)}</div>` : ""}${links}</td></tr>`;
         }).join("");
         return `<section class="skill ${c ? "" : "empty"}">
-          <h3>${esc(n.title)} <span class="st">${at ? `✔ gemeistert am ${fmtDate(at)}` : `${c} / ${n.reqs.length}`}</span>
-            ${ST.hasQuiz(n) ? `<span class="quiz">${q && q.passed ? `Quiz bestanden ${fmtDate(q.at)}` : "Quiz offen"}</span>` : ""}</h3>
+          <h3>${esc(n.title)} <span class="st">${at ? `✔ gemeistert am ${fmtDate(at)}` : `${c} / ${n.reqs.length}`}${ST.isPracticed && ST.isPracticed(n, s) ? ` · 🎯 geübt am ${fmtDate(ST.practicedAt(n, s))}` : ""}</span></h3>
           <div class="track">${esc(T.trackById[n.track].name)}</div>
           <table class="reqs"><thead><tr><th></th><th>Anforderung</th><th>Abgehakt</th><th>Notiz / Nachweis</th></tr></thead><tbody>${rows}</tbody></table>
         </section>`;
@@ -63,7 +60,6 @@
   h2 { font-size: 18px; margin: 28px 0 10px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); }
   h3 { font-size: 14px; margin: 0; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
   .st { font-weight: 500; color: var(--ok); font-size: 12px; }
-  .quiz { font-weight: 500; color: var(--muted); font-size: 12px; }
   .sub { color: var(--muted); margin: 0 0 18px; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
   .grid div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
@@ -104,7 +100,7 @@
     <div><b>${pct(done, T.totalReqs)} %</b><small>Gesamtfortschritt</small></div>
     <div><b>${done} / ${T.totalReqs}</b><small>Anforderungen erfüllt</small></div>
     <div><b>${mastered} / ${T.nodes.length}</b><small>Skills gemeistert</small></div>
-    <div><b>${rk.icon} Lv ${lv.level}</b><small>${esc(rk.name)} · ${lv.xp} XP · ${quizzes} Quizzes</small></div>
+    <div><b>${rk.icon} Lv ${lv.level}</b><small>${esc(rk.name)} · ${lv.xp} XP</small></div>
   </div>
   <table><thead><tr><th>Lehrjahr</th><th>Skills</th><th>Anforderungen</th><th>Fortschritt</th></tr></thead><tbody>${yearRows}</tbody></table>
   <h2>Fortschritt nach Bereich</h2>

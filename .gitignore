@@ -1,5 +1,7 @@
-# Gespeicherter Fortschritt (Profile, Backups, angepasster Skilltree) – bleibt lokal
-data/
+# Gespeicherter Fortschritt: Backups, Altdaten und SQLite-Hilfsdateien bleiben lokal,
+# die Datenbank selbst (skilltree.db) wird versioniert – vorher App stoppen, damit sie vollständig ist
+data/*
+!data/skilltree.db
 progress.json
 
 # Sonstiges

@@ -11,6 +11,12 @@
  *                   Anforderung stammt (1 = erste Zeile unter der Kopfzeile; auch [n, m]).
  *                   Prüfen mit: node tools/check-sources.js
  *
+ * Seit Version 2 (Ordner lehrplaene/): Anforderungen mit „lp“ statt „src“ stammen aus den Lehrplänen
+ *   (Berufsbild, Rahmenlehrplan, Wiener Landeslehrplan) – IDs und Originaltexte in lehrplan.js.
+ *   since: 2      – Skill kam mit Version 2 dazu (wird beim Serverstart in bestehende Datenbanken übernommen)
+ *   elective: true – Wahlfach (Freigegenstand): zählt nicht für Schlussstein, Lehrjahr und Rang
+ *   wo: "Schule"  – Lernort Berufsschule
+ *
  * Nur die Anforderungen stammen aus dem Dokument. Gruppierung in Skills, Titel,
  * Beschreibungen, Bereiche und Abhängigkeiten sind redaktionell ergänzt.
  *
@@ -19,16 +25,22 @@
  */
 window.SKILL_DATA = {
   title: "Skilltree Applikationsentwicklung",
+  version: 2,
   tracks: [
     { id: "code", name: "Programmierung", icon: "</>", color: "#5b9dff" },
     { id: "lap", name: "LAP", icon: "★", color: "#ffd700" },
     { id: "data", name: "Daten & Datenbanken", icon: "DB", color: "#33c3a4" },
+    { id: "sec", name: "Sicherheit & Recht", icon: "§", color: "#f43f5e" },
     { id: "api", name: "Schnittstellen & Netzwerk", icon: "⇄", color: "#a77bff" },
+    { id: "infra", name: "IT-Infrastruktur", icon: "▣", color: "#94a3b8" },
+    { id: "math", name: "Mathematik & Logik", icon: "∑", color: "#e879f9" },
     { id: "arch", name: "Architektur & Qualität", icon: "◇", color: "#ff8f5a" },
     { id: "test", name: "Testing", icon: "✓", color: "#ffcb47" },
     { id: "ops", name: "Prozesse & Deployment", icon: "⚙", color: "#4fd1e8" },
     { id: "biz", name: "Anforderungen & Kund*innen", icon: "☺", color: "#ff6fa8" },
-    { id: "org", name: "Projekt & Organisation", icon: "▤", color: "#9fd356" }
+    { id: "org", name: "Projekt & Organisation", icon: "▤", color: "#9fd356" },
+    { id: "comm", name: "Sprache & Kommunikation", icon: "Aa", color: "#f5d6a0" },
+    { id: "econ", name: "Wirtschaft & Gesellschaft", icon: "€", color: "#c08457" }
   ],
   nodes: [
     /* ───────────────────────────── 1. Lehrjahr ───────────────────────────── */
@@ -325,7 +337,7 @@ window.SKILL_DATA = {
     {
       id: "h_sys", track: "org", year: 2, title: "Betriebliche Systeme",
       desc: "Spezialsoftware, Richtlinien und Informationssysteme des Lehrbetriebs.",
-      prereqs: [],
+      prereqs: ["h_company"],
       reqs: [
         { k: "software", src: 39, lj: 2, wo: "Labor", wann: "1. Semester (TT)", wer: "BBS2, BAP4", t: "Spezielle Software der Teams kennen (Remedy, Digital Workplace, HASI)" },
         { k: "policies", src: 51, lj: 2, wo: "Team", wann: "", wer: "", t: "Administrative Arbeiten mit den betrieblichen Informations- und Kommunikationssystemen durchführen (Dokumentationen abfragen, Bibliotheken finden und bereitstellen, Dokumentationssoftware bedienen)" }
@@ -360,7 +372,7 @@ window.SKILL_DATA = {
     {
       id: "a_ux", track: "code", year: 3, title: "User Experience",
       desc: "Oberflächen an das Erlebnis der Benutzer*innen anpassen und UX-Vorgaben verbessern.",
-      prereqs: ["a_ui1"],
+      prereqs: ["a_ui1", "a_ergo"],
       reqs: [
         { k: "implement", src: 62, lj: 3, wo: "Labor", wann: "2. Semester", wer: "PACE", t: "Benutzer*innenschnittstellen implementieren, an das Benutzer*innenerlebnis anpassen und die relevanten Kriterien kennen" },
         { k: "improve3", src: 77, lj: 3, wo: "Team", wann: "", wer: "", t: "Bei der Verbesserung von UX-Vorgaben mitwirken" },
@@ -386,7 +398,7 @@ window.SKILL_DATA = {
     {
       id: "b_indep", track: "data", year: 3, title: "DB-Entwicklung eigenständig",
       desc: "Wesentliche Datenbankaufgaben selbstständig übernehmen.",
-      prereqs: ["b_expert", "b_model2"],
+      prereqs: ["b_expert", "b_model2", "b_tx"],
       reqs: [
         { k: "y3", src: 74, lj: 3, wo: "Team", wann: "", wer: "", t: "Wesentliche Aufgaben in der Programmierung/Entwicklung von Datenbanken entsprechend dem Datenmodell selbstständig übernehmen" },
         { k: "y4", src: 99, lj: 4, wo: "Team", wann: "", wer: "", t: "Wesentliche DB-Entwicklungsaufgaben selbstständig übernehmen (Vertiefung im 4. Lj)" }
@@ -395,7 +407,7 @@ window.SKILL_DATA = {
     {
       id: "c_net", track: "api", year: 3, title: "Verteilte Systeme",
       desc: "Programme für Netzwerke und vernetzte Systeme konzipieren und vorbereiten.",
-      prereqs: ["c_rest", "a_web"],
+      prereqs: ["c_rest", "a_web", "i_net1"],
       reqs: [
         { k: "concept", src: 57, lj: 3, wo: "Labor", wann: "1. Semester", wer: "TT", t: "Programme für den Einsatz in Netzwerken/vernetzten Systemen konzipieren (z. B. Loadbalancing, Session Handling, Cookies)" },
         { k: "company", src: 58, lj: 3, wo: "Labor", wann: "2. Semester", wer: "GGL, BE", t: "Programme für betriebsspezifische Netzwerke vorbereiten (Standardportal, Netscaler, …)" },
@@ -422,7 +434,7 @@ window.SKILL_DATA = {
     {
       id: "d_tech", track: "arch", year: 3, title: "Neue Technologien",
       desc: "Technologietrends verfolgen und bewerten.",
-      prereqs: ["a_multi"],
+      prereqs: ["a_multi", "d_trends"],
       reqs: [
         { k: "trends", src: 75, lj: 3, wo: "Labor", wann: "", wer: "GA, PACE", t: "Entwicklungen aktueller Technologien bewerten und einschätzen bzw. sich über Trends informieren" }
       ]
@@ -440,7 +452,7 @@ window.SKILL_DATA = {
     {
       id: "f_rollout1", track: "ops", year: 3, title: "Roll-outs",
       desc: "Abläufe und Prozesse für Roll-outs von Applikationen.",
-      prereqs: ["f_qs1"],
+      prereqs: ["f_qs1", "f_installer", "i_server"],
       reqs: [
         { k: "know", src: 54, lj: 3, wo: "Labor", wann: "1. Semester", wer: "BBS/GA", t: "Die betriebsspezifischen Abläufe und Prozesse für Roll-outs von Applikationen kennen und können" },
         { k: "detail", src: 56, lj: 3, wo: "Labor", wann: "Ziel 1. Semester", wer: "", t: "Detaillierte Kenntnis der Abläufe und Prozesse für Roll-outs von Applikationen" },
@@ -470,7 +482,7 @@ window.SKILL_DATA = {
     {
       id: "g_cust3", track: "biz", year: 3, title: "Lösungsberatung",
       desc: "Gespräche führen, beraten und einschulen.",
-      prereqs: ["g_cust2"],
+      prereqs: ["g_cust2", "g_service"],
       reqs: [
         { k: "theory", src: 85, lj: 3, wo: "Labor", wann: "", wer: "", t: "Die Theorie der Lösungsberatung kennen (Sinn/Zweck)" },
         { k: "talk", src: 78, lj: 3, wo: "Team", wann: "", wer: "", t: "Gespräche mit Kund*innen bzw. Anwender*innen führen, beraten und einschulen" },
@@ -480,7 +492,7 @@ window.SKILL_DATA = {
     {
       id: "h_law", track: "org", year: 3, title: "Datenschutz in Projekten",
       desc: "Rechtliche Grundlagen in Projekten berücksichtigen.",
-      prereqs: ["h_sys"],
+      prereqs: ["h_sys", "s_privacy"],
       reqs: [
         { k: "privacy", src: 60, lj: 3, wo: "Labor", wann: "2. Semester", wer: "TT, STB5", t: "Vorkehrungen zur Einhaltung der wichtigsten rechtlichen Grundlagen treffen (z. B. Datenschutz-/Cookiehinweise in Webanwendungen, Datenschutzunterweisung)" }
       ]
@@ -497,7 +509,7 @@ window.SKILL_DATA = {
     {
       id: "h_doc2", track: "org", year: 3, title: "Doku & Präsentation II",
       desc: "Technische Dokumentationen und Hilfetexte erstellen.",
-      prereqs: ["h_doc1"],
+      prereqs: ["h_doc1", "k_present"],
       reqs: [
         { k: "assist", src: 82, lj: 3, wo: "Team", wann: "", wer: "", t: "Bei der Erstellung von Dokumentationen mitwirken" },
         { k: "howto", src: 83, lj: 3, wo: "Team", wann: "", wer: "", t: "Wissen, wie (technische) Dokumentationen und Hilfetexte erstellt werden" },
@@ -510,7 +522,7 @@ window.SKILL_DATA = {
     {
       id: "a_pro", track: "code", year: 4, title: "Professionelle Entwicklung",
       desc: "Im Team große Programmteile selbstständig und in Qualität liefern.",
-      prereqs: ["a_indep"],
+      prereqs: ["a_indep", "s_secure"],
       reqs: [
         { k: "team", src: 100, lj: 4, wo: "Team", wann: "", wer: "", t: "Große Teile von Programmen selbstständig in unterschiedlichen Programmiersprachen implementieren und besonders auf Qualitätsstandards achten" }
       ]
@@ -518,7 +530,7 @@ window.SKILL_DATA = {
     {
       id: "e_manage", track: "test", year: 4, title: "Testmanagement",
       desc: "Alle Testphasen selbstständig durchführen und Maßnahmen ableiten.",
-      prereqs: ["e_exec"],
+      prereqs: ["e_exec", "e_types"],
       reqs: [
         { k: "run", src: 95, lj: 4, wo: "Team", wann: "", wer: "", t: "Tests durchführen und Ergebnisse nach betrieblichen Vorgaben dokumentieren (alle Phasen eines Komponententests inkl. Doku und Weiterleitung)" },
         { k: "measures", src: 96, lj: 4, wo: "Team", wann: "", wer: "", t: "Testergebnisse bewerten und Maßnahmen ableiten (Fehlerbehebung vorschlagen, Gesamtprojekt und Schnittstellen im Blick behalten)" }
@@ -535,7 +547,7 @@ window.SKILL_DATA = {
     {
       id: "g_re4", track: "biz", year: 4, title: "Anforderungen erarbeiten",
       desc: "Ziele, Systemanforderungen und Rahmenbedingungen selbst erarbeiten.",
-      prereqs: ["g_re3"],
+      prereqs: ["g_re3", "g_concept"],
       reqs: [
         { k: "meetings", src: 94, lj: 4, wo: "Team", wann: "", wer: "", t: "Abstimmungsmeetings konzipieren und umsetzen" },
         { k: "requirements", src: 94, lj: 4, wo: "Team", wann: "", wer: "", t: "Umsetzungsmöglichkeiten und Systemanforderungen bewerten und festlegen: Ergonomie, Datensicherheit, Zugriffsregeln, Endgeräte, Zeitvorstellungen, Abnahme" }
@@ -544,7 +556,7 @@ window.SKILL_DATA = {
     {
       id: "h_biz", track: "org", year: 4, title: "Wirtschaft & Recht",
       desc: "Workshops zu Kosten, Recht und Projektmanagement.",
-      prereqs: ["h_law", "h_pm2"],
+      prereqs: ["h_law", "h_pm2", "w_business"],
       reqs: [
         { k: "costs", src: 91, lj: 4, wo: "Labor", wann: "", wer: "", t: "Workshop: betriebliche Kosten, deren Beeinflussbarkeit und Auswirkungen" },
         { k: "law", src: 92, lj: 4, wo: "Labor", wann: "", wer: "", t: "Workshop: Datenschutz, Lizenzen, E-Commerce, Gewährleistung/Garantie/Schadenersatz, Normen, Urheberrecht" },
@@ -554,7 +566,7 @@ window.SKILL_DATA = {
     {
       id: "l_repeat", track: "lap", year: 4, title: "LAP-Wiederholung",
       desc: "Alle LAP-relevanten Themen wiederholen.",
-      prereqs: ["a_indep"],
+      prereqs: ["a_indep", "a_algo", "i_net1"],
       reqs: [
         { k: "sorting", src: 87, lj: 4, wo: "Labor", wann: "", wer: "", t: "Sortieralgorithmen implementieren (Komplexität, Performance)" },
         { k: "generics", src: 87, lj: 4, wo: "Labor", wann: "", wer: "", t: "Wiederholung Generics" },
@@ -585,7 +597,7 @@ window.SKILL_DATA = {
     {
       id: "l_project", track: "lap", year: 4, title: "LAP-Projekt",
       desc: "Eine Applikation komplett selbstständig entwickeln.",
-      prereqs: ["a_pro", "l_trial"],
+      prereqs: ["a_pro", "l_trial", "h_practicum"],
       reqs: [
         { k: "app", src: 86, lj: 4, wo: "Labor", wann: "1.–2. Semester", wer: "TT", t: "Selbstständig eine Applikation entwickeln (LAP-Projekt)" }
       ]
@@ -598,6 +610,548 @@ window.SKILL_DATA = {
       prereqs: ["l_repeat", "l_sim", "l_project"],
       reqs: [
         { k: "all", src: 105, lj: 4, wo: "Labor", wann: "Ziel 1. Semester", wer: "", t: "Alle Inhalte des Lehrplans kennen und können" }
+      ]
+    },
+
+    /* ═══════════════ Erweiterung aus den Lehrplänen (lehrplaene/, since: 2) ═══════════════
+     * Quellen der Anforderungen: Feld „lp“ → lehrplan.js (Berufsbild AO, Rahmenlehrplan RLP, Wiener LLP).
+     * Lernort „Schule“ = Berufsschule. elective: true = Freigegenstand (zählt nicht für „Bereit für die LAP“).
+     * since: 2 = mit Version 2 des Standard-Skilltrees dazugekommen – der Server übernimmt solche Skills beim
+     * Start automatisch in eine bestehende Datenbank (server/sync.js).
+     */
+
+    /* ── IT-Infrastruktur ── */
+    {
+      id: "i_safety", since: 2, track: "infra", year: 1, title: "Sicherheit & Ergonomie",
+      desc: "Sicher und gesund am IT-Arbeitsplatz: Vorschriften, Unfallverhütung, Erste Hilfe und Ergonomie.",
+      prereqs: [],
+      reqs: [
+        { k: "rules", lp: "DSM-1", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Berufsspezifische Sicherheitsvorschriften sowie Umwelt- und Qualitätsstandards kennen und Unfallgefahren im beruflichen Alltag analysieren" },
+        { k: "laws", lp: "AO-1.9", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Die einschlägigen Sicherheitsvorschriften und Normen zum Schutz des Lebens und der Gesundheit kennen" },
+        { k: "firstaid", lp: ["ITL-1", "AO-1.10"], lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Unfällen vorbeugen und bei Arbeitsunfällen Erste-Hilfe-Maßnahmen ergreifen (Erstversorgung)" },
+        { k: "posture", lp: "DSM-2", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Die ergonomisch richtige Haltung bei berufsspezifischen Arbeiten kennen und beschreiben" },
+        { k: "workplace", lp: ["ITL-2", "AO-1.4"], lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Arbeitsplätze nach gesundheitlichen und ergonomischen Gesichtspunkten analysieren und den eigenen Arbeitsplatz ergonomisch gestalten" }
+      ]
+    },
+    {
+      id: "i_hw", since: 2, track: "infra", year: 1, title: "Computersysteme & Hardware",
+      desc: "Aufbau und Arbeitsweise von Computern, Geräteverbindungen und der Markt für Hard- und Software.",
+      prereqs: [],
+      reqs: [
+        { k: "arch", lp: ["DSM-5", "AO-5.1"], lj: 1, wo: "Schule", wann: "BS 1.–2. Klasse", wer: "", t: "Den prinzipiellen Aufbau und die Arbeitsweise aktueller Computersysteme beschreiben" },
+        { k: "ports", lp: "DSM-3", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Geräteverbindungen nach Einsatzgebieten unterscheiden (z. B. USB, HDMI, Ethernet, Bluetooth)" },
+        { k: "connect", lp: "ITL-3", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Geräte nach Anleitung verbinden" },
+        { k: "market", lp: "AO-3.4", lj: 1, wo: "Labor", wann: "", wer: "", t: "Den Hard- und Software-Produktmarkt sowie die Kompatibilität der Produkte untereinander kennen" }
+      ]
+    },
+    {
+      id: "i_green", since: 2, track: "infra", year: 1, title: "Green IT & Entsorgung",
+      desc: "Energie sparen, Reststoffe trennen und Hardware fachgerecht entsorgen.",
+      prereqs: ["i_hw"],
+      reqs: [
+        { k: "disposal", lp: "DSM-6", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Die umwelt- und fachgerechte Entsorgung von Hardware und Verbrauchsmaterialien beschreiben" },
+        { k: "energy", lp: "AO-1.8", lj: 1, wo: "Labor", wann: "", wer: "", t: "Betriebliche Maßnahmen zum sinnvollen Energieeinsatz sowie Trennung, Verwertung und Entsorgung anfallender Reststoffe kennen" }
+      ]
+    },
+    {
+      id: "i_net1", since: 2, track: "infra", year: 1, title: "Netzwerk-Grundlagen",
+      desc: "Netzwerkgeräte, Adressen und Anwendungsprotokolle – das Fundament für vernetzte Anwendungen.",
+      prereqs: ["i_hw", "m_numsys"],
+      reqs: [
+        { k: "devices", lp: "INF-1", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Netzwerkgeräte (z. B. Switch, Router, Access Point, Firewall) und deren Einsatzgebiete beschreiben" },
+        { k: "addresses", lp: "INF-2", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Netzwerkadressen nach Typen unterscheiden (MAC, IPv4, IPv6, privat/öffentlich)" },
+        { k: "protocols", lp: "INF-3", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Aktuelle Anwendungsprotokolle unterscheiden und erläutern (z. B. HTTP(S), DNS, SMTP, SSH)" }
+      ]
+    },
+    {
+      id: "i_devenv", since: 2, track: "infra", year: 1, title: "Entwicklungsumgebung einrichten",
+      desc: "IDE, Tools und Anwendungssoftware selbst installieren, konfigurieren und Probleme lösen.",
+      prereqs: ["a_tools"],
+      reqs: [
+        { k: "install", lp: "ITL-6", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Anwendungssoftware, Tools und Programmierumgebungen installieren und konfigurieren" },
+        { k: "fix", lp: "ITL-6", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Fehler bei der Installation erkennen und beheben sowie eine Dokumentation anfertigen" }
+      ]
+    },
+    {
+      id: "i_virt", since: 2, track: "infra", year: 2, title: "Virtualisierung",
+      desc: "Virtuelle Maschinen und Container: Konzepte, Vor- und Nachteile, praktischer Einsatz.",
+      prereqs: ["i_hw"],
+      reqs: [
+        { k: "concepts", lp: "DSM-4", lj: 2, wo: "Schule", wann: "BS 2. Klasse", wer: "", t: "Virtualisierungskonzepte erklären sowie die Vor- und Nachteile der Virtualisierung beschreiben" },
+        { k: "use", lp: "ITL-4", lj: 2, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Virtualisierungskonzepte einsetzen (z. B. eine virtuelle Maschine oder einen Container aufsetzen)" }
+      ]
+    },
+    {
+      id: "i_server", since: 2, track: "infra", year: 2, title: "Client- & Serversysteme",
+      desc: "Betriebssysteme für Clients und Server auswählen, installieren und konfigurieren.",
+      prereqs: ["i_net1", "i_devenv"],
+      reqs: [
+        { k: "install", lp: "ITL-5", lj: 2, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Aktuelle Client- und Serversysteme installieren und konfigurieren" },
+        { k: "choose", lp: "DSM-7", lj: 2, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Client- und Serversysteme anwendungsspezifisch auswählen und die Auswahl argumentieren" }
+      ]
+    },
+    {
+      id: "i_cloud", since: 2, track: "infra", year: 3, title: "Cloud-Lösungen",
+      desc: "Hosting, SaaS & Co.: wie Cloud-Dienste funktionieren und wann sie sich lohnen.",
+      prereqs: ["i_virt", "i_server"],
+      reqs: [
+        { k: "how", lp: "AO-3.7", lj: 3, wo: "Labor", wann: "", wer: "", t: "Funktionsweise, Möglichkeiten (z. B. Hosting-Lösungen), Vorteile und Risiken von Cloud-Lösungen kennen" },
+        { k: "prereq", lp: "AO-3.7", lj: 3, wo: "Labor", wann: "", wer: "", t: "Die Voraussetzungen zur Nutzung von Cloud-Lösungen kennen (z. B. Anbindung, Datenschutz, Kosten)" }
+      ]
+    },
+
+    /* ── Sicherheit & Recht ── */
+    {
+      id: "s_privacy", since: 2, track: "sec", year: 2, title: "Urheberrecht & Datenschutz",
+      desc: "Was darf ich mit Code, Daten und Lizenzen – und was nicht?",
+      prereqs: [],
+      reqs: [
+        { k: "basics", lp: "DSM-8", lj: 2, wo: "Schule", wann: "BS 2. Klasse", wer: "", t: "Grundzüge von Urheberrecht und Datenschutz kennen, Bestimmungen recherchieren und Konsequenzen für die eigenen beruflichen Tätigkeiten ableiten" },
+        { k: "legal", lp: "AO-3.3", lj: 2, wo: "Labor", wann: "", wer: "", t: "Berufsspezifische rechtliche Grundlagen kennen: Datenschutz, Lizenzen, Normen, Gewährleistung, Garantie, Schadenersatz, Urheberrecht, E-Commerce-Recht" }
+      ]
+    },
+    {
+      id: "s_rights", since: 2, track: "sec", year: 3, title: "Benutzer, Rollen & Rechte",
+      desc: "Wer darf was? Zugriffsrechte, Rollen und die Grundziele der Datensicherheit.",
+      prereqs: ["s_privacy", "b_dbschool"],
+      reqs: [
+        { k: "roles", lp: "INF-6", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Benutzer- und Zugriffsrechte sowie Rollen kennen (z. B. GRANT/REVOKE, Least Privilege)" },
+        { k: "security", lp: "INF-6", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Aspekte der Datensicherheit erklären (Vertraulichkeit, Integrität, Verfügbarkeit)" }
+      ]
+    },
+    {
+      id: "s_crypto", since: 2, track: "sec", year: 3, title: "Verschlüsselung",
+      desc: "Symmetrisch, asymmetrisch, Hashing – Verfahren kennen und richtig einsetzen.",
+      prereqs: ["s_privacy", "b_perf"],
+      reqs: [
+        { k: "methods", lp: "INF-7", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Verschlüsselungsmethoden kennen und Unterschiede zwischen diesen beschreiben (symmetrisch, asymmetrisch, Hashing)" },
+        { k: "apply", lp: "ITL-12", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Verschlüsselungsmethoden fachgerecht anwenden (z. B. Passwörter hashen, TLS, verschlüsselte Spalten)" }
+      ]
+    },
+    {
+      id: "s_secure", since: 2, track: "sec", year: 3, title: "Sicher programmieren",
+      desc: "Datensicherheit von Anfang an mitdenken – und Sicherheitslücken finden und schließen.",
+      prereqs: ["s_rights", "s_crypto", "a_legacy"],
+      reqs: [
+        { k: "secure", lp: "ITL-15", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Anwendungssoftware unter Berücksichtigung der Datensicherheit programmieren (z. B. Eingaben prüfen, SQL-Injection verhindern)" },
+        { k: "fix", lp: "ITL-15", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Auftretende Fehler und Sicherheitslücken erkennen und beseitigen" }
+      ]
+    },
+
+    /* ── Mathematik & Logik ── */
+    {
+      id: "m_numsys", since: 2, track: "math", year: 1, title: "Zahlensysteme",
+      desc: "Dezimal, binär, hexadezimal – wie Computer Zahlen darstellen.",
+      prereqs: [],
+      reqs: [
+        { k: "convert", lp: "AM-4", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Zahlensysteme (dezimal, binär, oktal, hexadezimal) anwenden und Umrechnungen zwischen diesen durchführen" }
+      ]
+    },
+    {
+      id: "m_bool", since: 2, track: "math", year: 1, title: "Boolesche Algebra",
+      desc: "UND, ODER, NICHT: die Logik hinter jeder Bedingung im Code.",
+      prereqs: ["m_numsys"],
+      reqs: [
+        { k: "ops", lp: "AM-5", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Boolesche Verknüpfungen (UND, ODER, NICHT, XOR) kennen und einsetzen" },
+        { k: "logic", lp: "AM-5", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Berufsrelevante Sachverhalte mit Hilfe der Aussagenlogik formulieren (z. B. als Bedingung im Code)" }
+      ]
+    },
+    {
+      id: "m_data", since: 2, track: "math", year: 1, title: "Datenmengen berechnen",
+      desc: "Bit, Byte, KiB, MB: Dateigrößen und Speicherbedarf sicher abschätzen.",
+      prereqs: ["m_numsys"],
+      reqs: [
+        { k: "size", lp: "AM-1", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Dateigrößen und Datenkapazitäten berechnen und die Ergebnisse auf Plausibilität überprüfen" }
+      ]
+    },
+    {
+      id: "m_tech", since: 2, track: "math", year: 2, title: "Technisches Rechnen",
+      desc: "Übertragungsraten berechnen und Formeln sicher umformen.",
+      prereqs: ["m_data", "i_net1"],
+      reqs: [
+        { k: "rate", lp: "AM-2", lj: 2, wo: "Schule", wann: "BS 2. Klasse", wer: "", t: "Den Datendurchsatz verschiedener Übertragungsmedien berechnen und bewerten" },
+        { k: "formula", lp: "AM-3", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Berufsspezifische Zusammenhänge mit Variablen, Termen und Formeln beschreiben, Terme vereinfachen sowie Formeln und Gleichungen umformen" }
+      ]
+    },
+    {
+      id: "m_project", since: 2, track: "math", year: 3, title: "Projektberechnungen",
+      desc: "Aufwand, Kosten und Termine eines Projekts nachvollziehbar berechnen.",
+      prereqs: ["m_tech", "h_pm1"],
+      reqs: [
+        { k: "calc", lp: "AM-6", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Projektspezifische Berechnungen durchführen (z. B. Aufwand, Kosten, Termine)" }
+      ]
+    },
+    {
+      id: "m_plus", since: 2, elective: true, track: "math", year: 3, title: "Mathematik vertieft",
+      desc: "Freigegenstand: Prozent, Gleichungssysteme, Funktionen und Statistik – z. B. für die Berufsreifeprüfung.",
+      prereqs: ["m_tech"],
+      reqs: [
+        { k: "percent", lp: "AMF-1", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Prozentangaben verstehen, berufsspezifische Berechnungen damit durchführen und Änderungsraten bestimmen" },
+        { k: "systems", lp: "AMF-2", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Berufsspezifische Fragestellungen als lineare Gleichungssysteme darstellen und lösen" },
+        { k: "functions", lp: "AMF-3", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Funktionsparameter interpretieren, aus Daten ermitteln und die Funktionsgleichung für unbekannte Funktionswerte nutzen" },
+        { k: "stats", lp: "AMF-4", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Verfahren der deskriptiven Statistik auf berufsspezifische Daten anwenden und die Ergebnisse interpretieren" }
+      ]
+    },
+
+    /* ── Programmierung ── */
+    {
+      id: "a_algo", since: 2, track: "code", year: 1, title: "Algorithmen modellieren",
+      desc: "Abläufe planen, bevor man sie programmiert: Struktogramm, Ablaufplan, Aktivitätsdiagramm.",
+      prereqs: ["m_bool"],
+      reqs: [
+        { k: "model", lp: "INF-8", lj: 1, wo: "Schule", wann: "BS 1.–2. Klasse", wer: "", t: "Algorithmen mit unterschiedlichen Modellierungssprachen darstellen (z. B. Struktogramm, Programmablaufplan, UML-Aktivitätsdiagramm)" },
+        { k: "argue", lp: "INF-8", lj: 1, wo: "Schule", wann: "BS 1.–2. Klasse", wer: "", t: "Algorithmen darstellen und die gewählte Darstellung argumentieren" }
+      ]
+    },
+    {
+      id: "a_ergo", since: 2, track: "code", year: 2, title: "Softwareergonomie",
+      desc: "Software, die sich gut bedienen lässt – auf jedem Gerät.",
+      prereqs: ["a_ui1"],
+      reqs: [
+        { k: "criteria", lp: "DSM-10", lj: 2, wo: "Schule", wann: "BS 2. Klasse", wer: "", t: "Kriterien der Softwareergonomie kennen und erklären (z. B. Aufgabenangemessenheit, Selbstbeschreibungsfähigkeit, Fehlertoleranz)" },
+        { k: "design", lp: "ITL-14", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Software nach ergonomischen Gesichtspunkten gestalten" },
+        { k: "port", lp: "ITL-15", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Anwendungssoftware in verschiedene Benutzeroberflächen portieren (z. B. Desktop, Web, Mobil)" }
+      ]
+    },
+
+    /* ── Daten & Datenbanken ── */
+    {
+      id: "b_dbschool", since: 2, track: "data", year: 2, title: "DB-Modelle & Abfragesprache",
+      desc: "Datenbankmodelle verstehen, selbst erstellen und die Abfragesprache genau kennen.",
+      prereqs: ["b_model1"],
+      reqs: [
+        { k: "models", lp: "INF-4", lj: 2, wo: "Schule", wann: "BS 1.–2. Klasse", wer: "", t: "Den Aufbau von Datenbankmodellen erklären und präsentieren (z. B. relational, dokumentenorientiert)" },
+        { k: "create", lp: "ITL-8", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Datenbankmodelle erstellen, präsentieren und das Ergebnis argumentieren" },
+        { k: "syntax", lp: "INF-5", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Syntax und Semantik einer Datenbankabfragesprache beschreiben" }
+      ]
+    },
+    {
+      id: "b_struct", since: 2, track: "data", year: 2, title: "Datenbanken aufsetzen",
+      desc: "Vom Datenmodell zur laufenden Datenbank – inklusive DBMS-Wahl und Migration.",
+      prereqs: ["b_dbschool"],
+      reqs: [
+        { k: "create", lp: "ITL-7", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Datenbankstrukturen für Anwendungssoftware anlegen, die Installation dokumentieren sowie Fehleranalysen und Fehlerbehebungen durchführen" },
+        { k: "process", lp: "AO-6.3", lj: 2, wo: "Labor", wann: "", wer: "", t: "Die Prozessschritte zum Umsetzen von Datenmodellen in eine Datenbank kennen: Datenbankmanagementsystem auswählen, physisches Modell, Performance- und Stresstests, Datensicherheit, Datenmigration" }
+      ]
+    },
+    {
+      id: "b_import", since: 2, track: "data", year: 2, title: "Datenimport & -export",
+      desc: "Daten zwischen Applikationen bewegen – prüfen, umwandeln, weiterverarbeiten.",
+      prereqs: ["b_sql", "c_formats"],
+      reqs: [
+        { k: "formats", lp: "DSM-9", lj: 2, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Daten in unterschiedlichen Datenformaten erkennen und den entsprechenden Applikationen zuordnen" },
+        { k: "exchange", lp: "ITL-13", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Daten unterschiedlichen Applikationen zuordnen und zwischen diesen austauschen" },
+        { k: "io", lp: "ITL-10", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Daten importieren, exportieren, überprüfen und weiterverarbeiten (z. B. CSV, JSON, Excel)" }
+      ]
+    },
+    {
+      id: "b_stored", since: 2, track: "data", year: 3, title: "Stored Procedures",
+      desc: "Logik direkt in der Datenbank: Prozeduren mit Parametern und Fehlerbehandlung.",
+      prereqs: ["b_expert"],
+      reqs: [
+        { k: "create", lp: "ITL-11", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Stored Procedures erstellen (mit Parametern, Rückgabewerten und Fehlerbehandlung)" }
+      ]
+    },
+    {
+      id: "b_tx", since: 2, track: "data", year: 3, title: "DB-Zugriff & Transaktionen",
+      desc: "Die passende Zugriffstechnologie wählen und Datenbankzugriffe transaktionssicher programmieren.",
+      prereqs: ["b_access", "b_struct"],
+      reqs: [
+        { k: "methods", lp: "INF-10", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Datenbankzugriffsmethoden kennen und einsatzbezogen auswählen (z. B. ADO.NET, ORM, Stored Procedures)" },
+        { k: "code", lp: "ITL-16", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Programmiertechnisch auf Datenbanken zugreifen" },
+        { k: "frameworks", lp: "ITL-9", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Datenbankabfragen mit vorhandenen Frameworks programmieren (z. B. Entity Framework, Dapper)" },
+        { k: "process", lp: "AO-6.5", lj: 3, wo: "Labor", wann: "", wer: "", t: "Die Prozessschritte beim Entwickeln von Datenbankzugriffen kennen: Zugriffschnittstelle, Zugriffstechnologie, Transaktionskonzept, Testreihen, Benutzer*innenabnahmetest" }
+      ]
+    },
+
+    /* ── Architektur & Qualität ── */
+    {
+      id: "d_green", since: 2, track: "arch", year: 2, title: "Nachhaltige Software",
+      desc: "Ressourcenschonend und langlebig entwickeln.",
+      prereqs: ["d_principles", "i_green"],
+      reqs: [
+        { k: "sustain", lp: "DSM-11", lj: 2, wo: "Schule", wann: "BS 2. Klasse", wer: "", t: "Anforderungen an eine nachhaltige Softwareentwicklung kennen und beschreiben (z. B. Energieeffizienz, Wartbarkeit, Langlebigkeit)" }
+      ]
+    },
+    {
+      id: "d_trends", since: 2, track: "arch", year: 2, title: "Trends recherchieren",
+      desc: "Am Ball bleiben: neue Produkte und Technologien gezielt recherchieren.",
+      prereqs: ["i_hw"],
+      reqs: [
+        { k: "research", lp: "AO-3.5", lj: 2, wo: "Labor", wann: "", wer: "", t: "Sich durch Recherchen über neue Produkttrends informieren (z. B. Internet, Fachliteratur, Messebesuche)" }
+      ]
+    },
+    {
+      id: "d_trendlab", since: 2, elective: true, track: "arch", year: 3, title: "Trend-Lab",
+      desc: "Freigegenstand „Aktuelle Trends und Entwicklungen“: Trends diskutieren und eigene Anwendungsfälle umsetzen.",
+      prereqs: ["d_trends"],
+      reqs: [
+        { k: "discuss", lp: "ATE-1", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Aktuelle Trends und Entwicklungen der Informationstechnologie recherchieren und diskutieren" },
+        { k: "usecase", lp: "ATE-2", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Anwendungsfälle zu einem Trend entwickeln, umsetzen und weiterentwickeln" },
+        { k: "train", lp: "ATE-3", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Kunden zu einer neuen Technologie einschulen und Fachgespräche führen" }
+      ]
+    },
+
+    /* ── Testing ── */
+    {
+      id: "e_types", since: 2, track: "test", year: 3, title: "Testarten & -methoden",
+      desc: "Welcher Test wofür? Testarten zuordnen und Testkonzepte selbst entwickeln.",
+      prereqs: ["e_concept"],
+      reqs: [
+        { k: "types", lp: "INF-11", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Testarten und Testmethoden beschreiben und Anwendungsfällen sowie Entwicklungsstadien zuordnen" },
+        { k: "concept", lp: "ITL-17", lj: 3, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Testkonzepte entwickeln, Software anforderungsgemäß testen sowie die Ergebnisse beurteilen und Maßnahmen ableiten" }
+      ]
+    },
+
+    /* ── Prozesse & Deployment ── */
+    {
+      id: "f_installer", since: 2, track: "ops", year: 2, title: "Installationsroutinen",
+      desc: "Software so ausliefern, dass sie sich zuverlässig installieren lässt.",
+      prereqs: ["f_deliver", "i_devenv"],
+      reqs: [
+        { k: "provide", lp: "ITL-18", lj: 2, wo: "Schule", wann: "BS 2.–4. Klasse", wer: "", t: "Installationsroutinen bereitstellen (z. B. Setup-Paket, Installationsskript, Container-Image)" }
+      ]
+    },
+
+    /* ── Anforderungen & Kund*innen ── */
+    {
+      id: "g_service", since: 2, track: "biz", year: 2, title: "Kundenorientierung & Reklamationen",
+      desc: "Kund*innen gut beraten – auch dann, wenn etwas schiefgelaufen ist.",
+      prereqs: ["g_cust1"],
+      reqs: [
+        { k: "talk", lp: "AO-8.1", lj: 2, wo: "Team", wann: "", wer: "", t: "Kund*innengerechtes Verhalten und kund*innengerechte Kommunikation inkl. Ablauf und Gestaltung des Beratungsgespräches kennen" },
+        { k: "complaints", lp: "AO-2.3", lj: 2, wo: "Team", wann: "", wer: "", t: "Das richtige Verhalten bei Reklamationen kennen und Reklamationsfälle bearbeiten" },
+        { k: "focus", lp: "AO-4.6", lj: 2, wo: "Team", wann: "", wer: "", t: "Die Bedürfnisse der Kund*innen unter Berücksichtigung der Sicherheit ins Zentrum der eigenen Tätigkeiten stellen" }
+      ]
+    },
+    {
+      id: "g_concept", since: 2, track: "biz", year: 3, title: "Anforderungen & UI-Konzepte",
+      desc: "Anforderungen analysieren, Oberflächen konzipieren und Abnahmekriterien festlegen – barrierefrei und für alle Endgeräte.",
+      prereqs: ["g_re2", "a_ergo"],
+      reqs: [
+        { k: "analysis", lp: "INF-9", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Anforderungsanalysen und Konzepte für Programme und Benutzeroberflächen erstellen und dokumentieren" },
+        { k: "access", lp: "AO-5.4", lj: 3, wo: "Team", wann: "", wer: "", t: "Systemanforderungen unter Berücksichtigung unterschiedlicher Endgeräte, Benutzer*innenfreundlichkeit und Barrierefreiheit erarbeiten" },
+        { k: "accept", lp: "AO-5.4", lj: 3, wo: "Team", wann: "", wer: "", t: "Geeignete Abnahmekriterien für die Systemanforderungen der Kund*innen definieren" }
+      ]
+    },
+
+    /* ── Projekt & Organisation ── */
+    {
+      id: "h_company", since: 2, track: "org", year: 1, title: "Mein Lehrbetrieb",
+      desc: "Wie der Lehrbetrieb aufgebaut ist, was er anbietet und für wen.",
+      prereqs: [],
+      reqs: [
+        { k: "form", lp: "AO-1.1", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Die Betriebs- und Rechtsform des Lehrbetriebes kennen" },
+        { k: "orga", lp: "AO-1.2", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Den organisatorischen Aufbau sowie die Aufgaben und Zuständigkeiten der einzelnen Betriebsbereiche kennen" },
+        { k: "offer", lp: "AO-1.3", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Die Aufgaben, die Branchenstellung und das Angebot des Lehrbetriebes kennen" },
+        { k: "market", lp: "AO-1.3b", lj: 1, wo: "Team", wann: "", wer: "", t: "Die Marktposition und den Kund*innenkreis des Lehrbetriebes kennen" }
+      ]
+    },
+    {
+      id: "h_rights", since: 2, track: "org", year: 1, title: "Rechte & Pflichten in der Lehre",
+      desc: "Lehrvertrag, Jugendschutz, Arbeitsrecht – und wo man sich Unterstützung holt.",
+      prereqs: [],
+      reqs: [
+        { k: "contract", lp: "AO-1.11", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Die sich aus dem Lehrvertrag ergebenden Verpflichtungen kennen (§§ 9 und 10 BAG)" },
+        { k: "laws", lp: "AO-1.12", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Grundkenntnisse der arbeitsrechtlichen Gesetze KJBG (samt KJBG-VO), ASchG und GlBG" },
+        { k: "dual", lp: "PB-1", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Die schul-, arbeits- und sozialrechtlichen Bestimmungen des dualen Ausbildungssystems recherchieren und deren Umsetzung beschreiben" },
+        { k: "voice", lp: "PB-2", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Die Mitbestimmungsmöglichkeiten in Interessenvertretungen kennen und zur Artikulation eigener Interessen nutzen (z. B. Jugendvertrauensrat, AK, Gewerkschaft)" }
+      ]
+    },
+    {
+      id: "h_goals", since: 2, track: "org", year: 1, title: "Ausbildungsziele & Weiterbildung",
+      desc: "Wohin die Ausbildung führt – und wie es danach weitergehen kann.",
+      prereqs: [],
+      reqs: [
+        { k: "goals", lp: "AO-1.7", lj: 1, wo: "Labor", wann: "1. Semester", wer: "", t: "Inhalt und Ziel der Ausbildung sowie wesentliche einschlägige Weiterbildungsmöglichkeiten kennen" },
+        { k: "plan", lp: "PB-3", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Persönliche und berufliche Ziele setzen, erworbene Fähigkeiten reflektieren und passende Fort- und Weiterbildungsangebote recherchieren" }
+      ]
+    },
+    {
+      id: "h_userdoc", since: 2, track: "org", year: 3, title: "Benutzerdokumentation",
+      desc: "Hilfe, die wirklich hilft: FAQ, Handbuch und kontextsensitive Hilfe.",
+      prereqs: ["h_doc1", "k_text"],
+      reqs: [
+        { k: "know", lp: "AO-5.15", lj: 3, wo: "Labor", wann: "", wer: "", t: "Technische Dokumentationen und Hilfestellungen für Benutzer*innen (FAQ, Handbücher, kontextsensitive Hilfe) und deren Anforderungen (kurz, prägnant, verständlich) kennen" },
+        { k: "write", lp: "AO-5.16", lj: 3, wo: "Team", wann: "", wer: "", t: "Technische Dokumentationen und Hilfestellungen für Benutzer*innen erstellen" }
+      ]
+    },
+    {
+      id: "h_pmconcept", since: 2, track: "org", year: 3, title: "Projektmanagement: agil & klassisch",
+      desc: "Von der Projektidee bis zur Aufgabenverteilung im Team – agil oder klassisch.",
+      prereqs: ["h_pm1", "f_models"],
+      reqs: [
+        { k: "agile", lp: "DSM-12", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Eine agile Methode des Projektmanagements beschreiben und Unterschiede zum klassischen Projektmanagement aufzeigen" },
+        { k: "idea", lp: "DSM-13", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Eine Projektidee entwickeln, die Projektziele formulieren und die zur Realisierung erforderlichen Schritte aufzeigen" },
+        { k: "team", lp: "DSM-14", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Ein Projektteam zusammenstellen, Teilaufgaben für ein Projekt festlegen und auf die Projektmitglieder verteilen" },
+        { k: "work", lp: "AO-7.7", lj: 3, wo: "Team", wann: "", wer: "", t: "An Projekten mitarbeiten: eigene Zeit- und Ressourcenplanung, Teilaufträge übernehmen, Lösungen präsentieren, Teilprojektberichte erstellen" }
+      ]
+    },
+    {
+      id: "h_practicum", since: 2, track: "org", year: 4, title: "Projektpraktikum",
+      desc: "Ein Projekt von A bis Z durchziehen – mit Qualitätssicherung, Englisch-Anteil und Abschlusspräsentation.",
+      prereqs: ["h_pmconcept", "h_doc2", "k_en2"],
+      reqs: [
+        { k: "run", lp: "PP-1", lj: 4, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Projektschritte unter Einbeziehung von Maßnahmen zur Qualitätssicherung umsetzen, bedarfsbezogen anpassen und den Informationsfluss zwischen den Projektmitgliedern steuern" },
+        { k: "english", lp: "PP-2", lj: 4, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Teile eines Projektes in der berufsbezogenen Fremdsprache (Englisch) entwickeln und erläutern" },
+        { k: "review", lp: "PP-3", lj: 4, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Durchführung und Ergebnisse eines Projektes dokumentieren, reflektieren, evaluieren, präsentieren und Verbesserungsvorschläge aufzeigen" },
+        { k: "tasks", lp: "ITL-19", lj: 4, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Projektspezifische Arbeitsaufträge durchführen" },
+        { k: "lead", lp: "AO-7.8", lj: 4, wo: "Team", wann: "", wer: "", t: "Projekte durchführen: Zeit- und Ressourcenplanung erstellen, Teilaufträge erteilen, Lösungen präsentieren und Projektberichte erstellen" }
+      ]
+    },
+
+    /* ── Sprache & Kommunikation ── */
+    {
+      id: "k_social", since: 2, track: "comm", year: 1, title: "Schlüsselkompetenzen",
+      desc: "Methodisch, sozial und persönlich stark: was im Berufsalltag zählt.",
+      prereqs: [],
+      reqs: [
+        { k: "method", lp: "AO-4.1", lj: 1, wo: "Labor", wann: "", wer: "", t: "Methodenkompetenz: Lösungsstrategien entwickeln, Informationen selbstständig beschaffen, auswählen und strukturieren, Entscheidungen treffen" },
+        { k: "social", lp: "AO-4.2", lj: 1, wo: "Labor", wann: "", wer: "", t: "Soziale Kompetenz: in Teams arbeiten (und später Mitarbeiter*innen führen)" },
+        { k: "personal", lp: "AO-4.3", lj: 1, wo: "Labor", wann: "", wer: "", t: "Personale Kompetenz: Selbstvertrauen und Selbstbewusstsein, Bereitschaft zur Weiterbildung, Bedürfnisse und Interessen artikulieren" },
+        { k: "principles", lp: "AO-4.5", lj: 1, wo: "Labor", wann: "", wer: "", t: "Arbeitsgrundsätze leben: Sorgfalt, Zuverlässigkeit, Verantwortungsbewusstsein, Pünktlichkeit" }
+      ]
+    },
+    {
+      id: "k_talk", since: 2, track: "comm", year: 1, title: "Gesprächsführung",
+      desc: "Zuhören, nachfragen, passend auftreten – mit Kolleg*innen, Vorgesetzten und Kund*innen.",
+      prereqs: [],
+      reqs: [
+        { k: "listen", lp: "DK-1", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Aktiv zuhören, verbale und nonverbale Signale deuten und situationsadäquate Reaktionen ableiten" },
+        { k: "clarify", lp: "DK-2", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Mögliche Ursachen für Missverständnisse erkennen, vermeiden und durch Nachfragen klären" },
+        { k: "manners", lp: "DK-4", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Eigene Umgangsformen reflektieren und geeignete Umgangsformen für berufliche Anlässe einsetzen" },
+        { k: "target", lp: "AO-4.4", lj: 1, wo: "Labor", wann: "", wer: "", t: "Mit Kund*innen, Vorgesetzten, Kolleg*innen und anderen Personengruppen zielgruppengerecht kommunizieren" }
+      ]
+    },
+    {
+      id: "k_text", since: 2, track: "comm", year: 1, title: "Texte lesen & schreiben",
+      desc: "Fachtexte verstehen und eigene Texte klar, korrekt und zielgruppengerecht verfassen.",
+      prereqs: [],
+      reqs: [
+        { k: "read", lp: "DK-8", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Fach- und Sachtexten Informationen zielgerichtet entnehmen und Lösungskonzepte für berufliche Problemstellungen entwickeln" },
+        { k: "words", lp: "DK-9", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Unbekannte Wörter aus dem Kontext erschließen und den Fachwortschatz erweitern und festigen" },
+        { k: "notes", lp: "DK-10", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Informationen notieren, gliedern und zielgruppenspezifisch aufbereiten" },
+        { k: "write", lp: "DK-11", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Berufsbezogene Texte strukturiert, sachlich, formal und sprachlich richtig verfassen und geeignete Medien zu deren Verbreitung auswählen" },
+        { k: "revise", lp: "DK-12", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Texte inhaltlich und sprachlich überarbeiten" }
+      ]
+    },
+    {
+      id: "k_present", since: 2, track: "comm", year: 2, title: "Präsentieren & Argumentieren",
+      desc: "Fachlich überzeugen: präsentieren, argumentieren, Feedback geben und nehmen.",
+      prereqs: ["k_talk"],
+      reqs: [
+        { k: "present", lp: "DK-6", lj: 2, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Präsentationstechniken kennen und berufsspezifische Inhalte strukturieren, zielgruppenspezifisch formulieren und präsentieren" },
+        { k: "expert", lp: "DK-5", lj: 2, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Berufsspezifische Inhalte unter Verwendung der Fachsprache erklären und Fachgespräche zielgruppengerecht führen" },
+        { k: "conflict", lp: "DK-3", lj: 2, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "In Konfliktsituationen sprachlich angemessen kommunizieren, fachlich argumentieren sowie kooperativ und wertschätzend agieren" },
+        { k: "feedback", lp: "DK-7", lj: 2, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Sich in ein Team einbringen, konstruktives Feedback geben sowie mit Feedback umgehen" }
+      ]
+    },
+    {
+      id: "k_en1", since: 2, track: "comm", year: 1, title: "Englisch für die IT (A2)",
+      desc: "IT-Fachbegriffe auf Englisch verstehen und verwenden, einfache Mails und eine Bewerbung schreiben.",
+      prereqs: [],
+      reqs: [
+        { k: "terms", lp: "AO-3.1", lj: 1, wo: "Labor", wann: "", wer: "", t: "Englische Fachausdrücke anwenden" },
+        { k: "listen", lp: "BF-1", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Häufig verwendete englische Fachbegriffe zu Computer-Systemen, Datenbanken und Programmiertechnik verstehen" },
+        { k: "speak", lp: "BF-2", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Englische Fachbegriffe zu Computer-Systemen, Datenbanken und Programmiertechnik verwenden und Informationen dazu einfach austauschen" },
+        { k: "mails", lp: "BF-3", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Kurze einfache Notizen, Mitteilungen und Mails auf Englisch schreiben" },
+        { k: "cv", lp: "BF-4", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Einen Lebenslauf und Bewerbungen auf Englisch schreiben" }
+      ]
+    },
+    {
+      id: "k_en2", since: 2, track: "comm", year: 3, title: "Englisch im Fachgespräch (B1)",
+      desc: "Englische Dokumentationen nutzen, über Technik sprechen und an Kund*innengesprächen teilnehmen.",
+      prereqs: ["k_en1"],
+      reqs: [
+        { k: "docs", lp: "AO-3.2", lj: 3, wo: "Labor", wann: "", wer: "", t: "Technische Unterlagen auch in englischer Sprache lesen und anwenden (z. B. API-Dokumentation, Fehlermeldungen)" },
+        { k: "read", lp: "BF-5", lj: 3, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Englischen berufsbezogenen Fach- und Sachtexten Informationen entnehmen und Handlungen daraus ableiten" },
+        { k: "listen", lp: "BF-9", lj: 3, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Englischen Hörtexten und Dialogen über Computer-Systeme, Datenbanken und Programmiertechnik die Hauptpunkte entnehmen" },
+        { k: "speak", lp: "BF-6", lj: 3, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Sich einfach und zusammenhängend auf Englisch zu Computer-Systemen, Datenbanken und Programmiertechnik äußern" },
+        { k: "customers", lp: "BF-7", lj: 3, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Initiativ an englischsprachigen Kundinnen- und Kundengesprächen teilnehmen" },
+        { k: "letters", lp: "BF-8", lj: 3, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Einfache berufsspezifische Korrespondenz auf Englisch schreiben" },
+        { k: "work", lp: "AO-4.4", lj: 3, wo: "Team", wann: "", wer: "", t: "Englisch auf branchen- und betriebsüblichem Niveau für Alltags- und Fachgespräche beherrschen" }
+      ]
+    },
+
+    /* ── Wirtschaft & Gesellschaft ── */
+    {
+      id: "w_money", since: 2, track: "econ", year: 1, title: "Private Finanzen",
+      desc: "Lehrlingsentschädigung, Steuerausgleich, Konto & Sparen – das eigene Geld im Griff.",
+      prereqs: [],
+      reqs: [
+        { k: "payslip", lp: "AW-1", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Die eigene Lohn- bzw. Gehaltsabrechnung rechtlich und rechnerisch kontrollieren und bei Abweichungen geeignete Maßnahmen setzen" },
+        { k: "tax", lp: "AW-2", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Die Arbeitnehmerveranlagung online durchführen" },
+        { k: "budget", lp: "AW-3", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Einnahmen und Ausgaben aufzeichnen, das eigene Konsumverhalten reflektieren und finanzielle Entscheidungen begründen" },
+        { k: "bank", lp: "AW-4", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Bankdienstleistungen im Zahlungsverkehr unter Berücksichtigung der Konditionen und der Datensicherheit nutzen" },
+        { k: "save", lp: "AW-5", lj: 1, wo: "Schule", wann: "BS 1.–4. Klasse", wer: "", t: "Spar- und Finanzierungsformen recherchieren, vergleichen und begründet auswählen" }
+      ]
+    },
+    {
+      id: "w_society", since: 2, track: "econ", year: 1, title: "Leben in der Gesellschaft",
+      desc: "Vorurteile erkennen, Medien kritisch nutzen und Verantwortung übernehmen – online wie offline.",
+      prereqs: [],
+      reqs: [
+        { k: "discrimination", lp: "PB-4", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Diskriminierungen erkennen, Vorurteile reflektieren und persönliche Strategien zu deren Vermeidung entwickeln" },
+        { k: "media", lp: "PB-5", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Inhalt und Wirkung von Medien kritisch analysieren, den Wahrheitsgehalt bewerten und verantwortungsvoll mit Informationen umgehen" },
+        { k: "social", lp: "AO-1.5", lj: 1, wo: "Labor", wann: "", wer: "", t: "Verantwortungsbewusst mit sozialen Netzwerken und neuen digitalen Medien umgehen" },
+        { k: "generations", lp: "PB-6", lj: 1, wo: "Schule", wann: "BS 1. Klasse", wer: "", t: "Den Generationenvertrag erklären und die Auswirkungen auf die eigene Person sowie die Gesellschaft darlegen" }
+      ]
+    },
+    {
+      id: "w_contracts", since: 2, track: "econ", year: 2, title: "Verträge & Versicherungen",
+      desc: "Angebote vergleichen, Verträge abschließen und wissen, was zu tun ist, wenn etwas schiefgeht.",
+      prereqs: ["w_money"],
+      reqs: [
+        { k: "compare", lp: "AW-6", lj: 2, wo: "Schule", wann: "BS 1.–3. Klasse", wer: "", t: "Preise, Tarife und Konditionen für Anschaffungen vergleichen und das Preis-Leistungsverhältnis beurteilen" },
+        { k: "sign", lp: "AW-7", lj: 2, wo: "Schule", wann: "BS 1.–3. Klasse", wer: "", t: "Verträge unter Berücksichtigung der rechtlichen Grundlagen abschließen und die daraus resultierenden Konsequenzen abschätzen" },
+        { k: "consumer", lp: "AW-8", lj: 2, wo: "Schule", wann: "BS 1.–3. Klasse", wer: "", t: "Bei vertraglichen Unregelmäßigkeiten angemessen agieren und Konsumentenschutzeinrichtungen nutzen" },
+        { k: "insurance", lp: "AW-9", lj: 2, wo: "Schule", wann: "BS 1.–3. Klasse", wer: "", t: "Den eigenen Versicherungsbedarf abschätzen, das Kosten-Nutzenverhältnis beurteilen und eine Schadensmeldung durchführen" }
+      ]
+    },
+    {
+      id: "w_business", since: 2, track: "econ", year: 3, title: "Unternehmerisches Denken",
+      desc: "Gründung, Belege, Jahresabschluss und Kalkulation – wie ein IT-Unternehmen wirtschaftet.",
+      prereqs: ["w_contracts", "h_company"],
+      reqs: [
+        { k: "founding", lp: "AW-10", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Die erforderlichen Schritte einer Unternehmensgründung aufzeigen und die Umsetzung im Rahmen eines Projektes präsentieren" },
+        { k: "receipts", lp: "AW-11", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Anhand konkreter Belege betriebliche Abläufe erkennen, beurteilen und für die buchhalterische Bearbeitung vorbereiten" },
+        { k: "balance", lp: "AW-12", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Einen branchenspezifischen Jahresabschluss lesen und daraus Schlüsse ziehen" },
+        { k: "pricing", lp: "AW-13", lj: 3, wo: "Schule", wann: "BS 3.–4. Klasse", wer: "", t: "Eine branchenspezifische Preiskalkulation erstellen und argumentieren (z. B. Stundensatz für Softwareentwicklung)" },
+        { k: "commerce", lp: "AO-2.1", lj: 3, wo: "Labor", wann: "", wer: "", t: "Die berufsspezifischen kaufmännischen Grundlagen kennen: Kalkulation, Anbot, Lieferung, Rechnung, rechtliche Bestimmungen und Zahlungsverkehr" }
+      ]
+    },
+    {
+      id: "w_democracy", since: 2, track: "econ", year: 3, title: "Demokratie & Mitbestimmung",
+      desc: "Wie Österreich und die EU funktionieren – und wie man sich einbringt.",
+      prereqs: ["w_society"],
+      reqs: [
+        { k: "democracy", lp: "PB-7", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Zentrale Kriterien von Demokratie kennen und im Vergleich zu anderen Regierungsformen darstellen" },
+        { k: "rights", lp: "PB-8", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Die Bedeutung der Grund- und Menschenrechte kennen, ihre Inhalte interpretieren und Konsequenzen für das persönliche Verhalten ableiten" },
+        { k: "system", lp: "PB-9", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Politische Strukturen und Prozesse in Österreich und der EU darlegen sowie Möglichkeiten der aktiven Teilnahme aufzeigen" },
+        { k: "public", lp: "PB-10", lj: 3, wo: "Schule", wann: "BS 3. Klasse", wer: "", t: "Leistungen der öffentlichen Hand recherchieren und ihre Bedeutung für das Gemeinwohl präsentieren" }
+      ]
+    },
+    {
+      id: "w_startup", since: 2, elective: true, track: "econ", year: 3, title: "Entrepreneurship & Innovation",
+      desc: "Freigegenstand: von der eigenen Idee bis zum Geschäftsmodell.",
+      prereqs: ["w_contracts"],
+      reqs: [
+        { k: "ideas", lp: "EI-1", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Neue Ideen mit Hilfe moderner Entrepreneurship-Techniken generieren" },
+        { k: "creative", lp: "EI-2", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Eigene Ideen mit Hilfe von Kreativitätstechniken entwickeln bzw. weiterführen" },
+        { k: "pitch", lp: "EI-3", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Eigene Ideen einem kritischen Publikum mit verschiedenen Präsentationstechniken vorstellen (Pitch)" },
+        { k: "decide", lp: "EI-4", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Mit Methoden zur Entscheidungsfindung Ideen verwerfen, verändern oder weiterentwickeln" },
+        { k: "form", lp: "EI-5", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Eine geeignete Unternehmensform für die eigene Idee auswählen" },
+        { k: "marketing", lp: "EI-6", lj: 3, wo: "Schule", wann: "Freigegenstand", wer: "", t: "Grundlegende Vermarktungs- und Werbestrategien für die eigene Idee auswählen und anwenden" }
+      ]
+    },
+    {
+      id: "w_economy", since: 2, track: "econ", year: 4, title: "Volkswirtschaft & Europa",
+      desc: "Konjunktur, Wirtschaftspolitik und die Chancen des europäischen Arbeitsmarkts.",
+      prereqs: ["w_business"],
+      reqs: [
+        { k: "consumption", lp: "AW-14", lj: 4, wo: "Schule", wann: "BS 4. Klasse", wer: "", t: "Volkswirtschaftliche Auswirkungen des eigenen Konsumverhaltens analysieren und darstellen" },
+        { k: "policy", lp: "AW-15", lj: 4, wo: "Schule", wann: "BS 4. Klasse", wer: "", t: "Anhand von Medienberichten grundlegende Mechanismen der Volkswirtschaft und Wirtschaftspolitik erklären" },
+        { k: "eu", lp: "AW-16", lj: 4, wo: "Schule", wann: "BS 4. Klasse", wer: "", t: "Möglichkeiten des europäischen Wirtschaftsraums und des europäischen Arbeitsmarkts recherchieren und aufzeigen" }
       ]
     }
   ]

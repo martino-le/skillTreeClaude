@@ -1,9 +1,7 @@
 /*
  * Semesterprüfungen: pro Lehrjahr und Semester eine Prüfung mit wählbarer
- * Schwierigkeit und Fragenanzahl. Fragen stammen aus den Skills des Semesters:
- *   - Fachfragen: Quiz- und Prüfungsfragen der Skills (content.js, exam-questions.js)
- *   - Lehrplanfragen: automatisch aus den Skill-Elementen erzeugt
- *     (Anforderung ↔ Skill, Voraussetzungen, Abhängigkeiten)
+ * Schwierigkeit und Fragenanzahl. Die Fragen sind die Prüfungsfragen der Skills
+ * des Semesters (content.js als „leicht“, exam-questions.js).
  * Fragen auswählen und bewerten macht der Server (die Lösungen kennt nur er);
  * der Browser zählt nur die verfügbaren Fragen und zeigt die Prüfung an.
  */
@@ -13,11 +11,13 @@
   const { esc, pct, fmtDate, fmtDateTime } = ST;
 
   const SH = window.STShared;
+  const QV = ST.qview;
   const LEVELS = SH.LEVELS;
   const LEVEL_HINT = {
     1: "Grundbegriffe und Zuordnungen",
     2: "Anwendung und Zusammenhänge",
     3: "Vertiefung, Abgrenzungen und Abhängigkeiten",
+    4: "LAP-Niveau: anspruchsvolle Fragen über mehrere Themen (z. B. LAP-Wiederholung)",
     mix: "Fragen aller Schwierigkeitsstufen"
   };
   const COUNTS = [5, 10, 15, 20, 30];
@@ -29,12 +29,13 @@
   const semesters = () => SH.semesters(ST.tree);
   const semByKey = (k) => semesters().find((s) => s.key === k);
   const fachQuestions = (nodes) => SH.fachQuestions(nodes, { requireAnswer: false });
-  const pool = (sem, level, gen) => SH.examPool(ST.tree, sem, level, gen, { requireAnswer: false });
-  const counts = (sem, gen) => SH.examCounts(ST.tree, sem, gen, { requireAnswer: false });
+  const pool = (sem, level) => SH.examPool(ST.tree, sem, level, { requireAnswer: false });
+  const counts = (sem) => SH.examCounts(ST.tree, sem, { requireAnswer: false });
 
   // ── Zustand ───────────────────────────────────────────
   let modal = null, view = "setup", run = null, last = null;
-  const cfg = Object.assign({ key: null, level: "2", count: 10, gen: true }, ST.lsGet("st-exam-cfg", {}));
+  const cfg = Object.assign({ key: null, level: "2", count: 10 }, ST.lsGet("st-exam-cfg", {}));
+  delete cfg.gen; // frühere Option „Lehrplanfragen einbeziehen“
   const saveCfg = () => ST.lsSet("st-exam-cfg", cfg);
 
   const semDone = (sem) => {
@@ -78,7 +79,7 @@
   function setupView() {
     const sems = semesters();
     const sem = semByKey(cfg.key);
-    const c = counts(sem, cfg.gen);
+    const c = counts(sem);
     const avail = c[cfg.level];
     const n = cfg.count === "all" ? avail : Math.min(cfg.count, avail);
     const history = [...ST.state.exams].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 12);
@@ -97,16 +98,16 @@
       <p class="muted small">Skills in diesem Semester: ${sem.nodes.map((x) => esc(x.title)).join(" · ")}</p>
 
       <h3>2 · Schwierigkeit</h3>
-      <div class="fchips">${["1", "2", "3", "mix"].map((l) => `<button class="fchip ${cfg.level === l ? "on" : ""}" data-level="${l}" ${c[l] ? "" : "disabled"} title="${LEVEL_HINT[l]}">${LEVELS[l]} <span class="muted">(${c[l]})</span></button>`).join("")}</div>
+      <div class="fchips">${["1", "2", "3", "4", "mix"].map((l) => `<button class="fchip ${cfg.level === l ? "on" : ""}" data-level="${l}" ${c[l] ? "" : "disabled"} title="${LEVEL_HINT[l]}">${LEVELS[l]} <span class="muted">(${c[l]})</span></button>`).join("")}</div>
       <p class="muted small">${LEVEL_HINT[cfg.level]}</p>
 
       <h3>3 · Anzahl Fragen</h3>
       <div class="fchips">${COUNTS.map((k) => `<button class="fchip ${cfg.count === k ? "on" : ""}" data-count="${k}" ${k > avail ? "disabled" : ""}>${k}</button>`).join("")}
         <button class="fchip ${cfg.count === "all" ? "on" : ""}" data-count="all">Alle (${avail})</button>
         <label class="ex-custom">eigene: <input type="number" min="1" max="${avail}" value="${n}" data-countinput></label></div>
-      <label class="f-check"><input type="checkbox" data-gen ${cfg.gen ? "checked" : ""}> Lehrplanfragen einbeziehen <span class="muted">(automatisch aus den Skills erzeugt, z. B. „Zu welchem Skill gehört die Anforderung …?“)</span></label>
 
       <div class="p-actions"><button class="btn primary" data-start ${n && !starting ? "" : "disabled"}>▶ Prüfung starten · ${n} Frage${n === 1 ? "" : "n"} · ${LEVELS[cfg.level]}</button>
+        ${ST.practice && fachQuestions(sem.nodes).length ? `<button class="btn" data-practicesem title="Fachfragen dieses Semesters ohne Note üben – Lösung nach jeder Frage">🎯 Erst üben</button>` : ""}
         ${n < (cfg.count === "all" ? avail : cfg.count) ? `<span class="muted small">Nur ${avail} Fragen verfügbar.</span>` : ""}</div>
 
       ${history.length ? `<h3>Bisherige Prüfungen</h3>
@@ -121,19 +122,19 @@
     const q = run.questions[run.i];
     const t = ST.tree.trackById[ST.tree.byId[q.node].track];
     const last = run.i === run.questions.length - 1;
-    const answered = Object.keys(run.answers).length;
+    const answered = run.questions.filter((x, k) => QV.complete(x, run.answers[k])).length;
     return `<div class="ex-run">
       <div class="ex-top"><b>${semLabel(run.year, run.sem)}</b><span class="muted">${LEVELS[run.level]} · Frage ${run.i + 1} von ${run.questions.length} · ${answered} beantwortet</span></div>
       <div class="bar"><div class="bar-fill" style="width:${pct(run.i + 1, run.questions.length)}%"></div></div>
-      <div class="ex-dots">${run.questions.map((_, k) => `<button class="ex-dot ${k === run.i ? "cur" : ""} ${run.answers[k] != null ? "ans" : ""}" data-goto="${k}" title="Frage ${k + 1}">${k + 1}</button>`).join("")}</div>
+      <div class="ex-dots">${run.questions.map((_, k) => `<button class="ex-dot ${k === run.i ? "cur" : ""} ${QV.complete(run.questions[k], run.answers[k]) ? "ans" : QV.started(run.questions[k], run.answers[k]) ? "part" : ""}" data-goto="${k}" title="Frage ${k + 1}">${k + 1}</button>`).join("")}</div>
       <div class="ex-card" tabindex="-1">
         <div class="ex-meta">
-          <span class="chip">${q.kind === "fach" ? "Fachfrage" : "Lehrplanfrage"}</span>
-          ${q.kind === "fach" ? `<span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>` : ""}
-          <span class="ex-diff" title="Schwierigkeit">${"●".repeat(q.d)}${"○".repeat(3 - q.d)}</span>
+          <span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>
+          <span class="ex-diff" title="Schwierigkeit: ${LEVELS[q.d] || q.d}">${"●".repeat(q.d)}${"○".repeat(Math.max(0, 4 - q.d))}</span>
+          ${QV.typeChip(q)}
         </div>
-        <div class="ex-q">${esc(q.q)}</div>
-        <div class="ex-opts">${q.order.map((oi, k) => `<button class="ex-opt ${run.answers[run.i] === oi ? "sel" : ""}" data-opt="${oi}"><kbd>${k + 1}</kbd><span>${esc(q.options[oi])}</span></button>`).join("")}</div>
+        ${QV.textHtml(q, run.answers[run.i], null)}
+        ${QV.optsHtml(q, run.answers[run.i], null)}
       </div>
       <div class="p-actions">
         <button class="btn" data-prev ${run.i === 0 ? "disabled" : ""}>← Zurück</button>
@@ -147,14 +148,14 @@
   let starting = false;
   async function start() {
     const sem = semByKey(cfg.key);
-    const avail = counts(sem, cfg.gen)[cfg.level];
+    const avail = counts(sem)[cfg.level];
     const n = cfg.count === "all" ? avail : Math.min(cfg.count, avail);
     if (!n || starting) return;
     starting = true;
     draw();
     try {
-      const r = await ST.store.startExam({ year: sem.year, sem: sem.sem, level: cfg.level, count: n, gen: cfg.gen });
-      run = { id: r.id, year: r.year, sem: r.sem, level: r.level, gen: r.gen, questions: r.questions.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })), answers: {}, i: 0 };
+      const r = await ST.store.startExam({ year: sem.year, sem: sem.sem, level: cfg.level, count: n });
+      run = { id: r.id, year: r.year, sem: r.sem, level: r.level, questions: r.questions.map((q) => ({ ...q, order: shuffle(q.options.map((_, i) => i)) })), answers: {}, i: 0 };
       view = "run";
     } catch (e) {
       ST.toast("⚠️", "Prüfung konnte nicht gestartet werden: " + e.message, "err");
@@ -167,13 +168,16 @@
   let submitting = false;
   async function submit() {
     if (submitting) return;
-    const open = run.questions.length - Object.keys(run.answers).length;
+    const open = run.questions.filter((q, k) => !QV.complete(q, run.answers[k])).length;
     if (open && !confirm(`${open} Frage${open === 1 ? " ist" : "n sind"} noch unbeantwortet. Trotzdem abgeben?`)) return;
     submitting = true;
     try {
-      const r = await ST.store.submitExam(run.id, run.answers);
+      // Nur vollständige Antworten schicken (halb gefüllte Lücken zählen als nicht beantwortet)
+      const sent = Object.fromEntries(run.questions.map((q, k) => [k, run.answers[k]]).filter(([k, a]) => QV.complete(run.questions[k], a)));
+      const r = await ST.store.submitExam(run.id, sent);
       // Lösungen kommen erst mit der Auswertung vom Server
-      r.review.forEach((x, i) => { run.questions[i].answer = x.answer; });
+      r.review.forEach((x, i) => { run.questions[i] = { ...QV.withSolution(run.questions[i], x.answer), sol: x.answer }; });
+      run.answers = sent;
       last = { rec: r.rec, run };
       view = "result";
       const before = ST.derive();
@@ -193,7 +197,7 @@
     r.questions.forEach((q, i) => {
       const e = perNode.get(q.node) || { ok: 0, n: 0 };
       e.n++;
-      if (r.answers[i] === q.answer) e.ok++;
+      if (QV.correct(q, { answer: q.sol, given: r.answers[i] })) e.ok++;
       perNode.set(q.node, e);
     });
     const weak = [...perNode].filter(([, e]) => e.ok < e.n).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
@@ -208,10 +212,10 @@
       ${strong.length ? `<h3>Sicher</h3><div class="links">${strong.map(([id, e]) => `<button class="link done" data-skill="${id}"><span class="dot"></span>${esc(T.byId[id].title)} <span class="muted">${e.ok}/${e.n}</span></button>`).join("")}</div>` : ""}
       <h3>Auswertung</h3>
       <ol class="ex-review">${r.questions.map((q, i) => {
-        const a = r.answers[i], ok = a === q.answer;
+        const a = r.answers[i], ok = QV.correct(q, { answer: q.sol, given: a });
         return `<li class="${ok ? "right" : "wrong"}">
           <div class="qq">${esc(q.q)}</div>
-          <div class="small">${ok ? `✓ ${esc(q.options[q.answer])}` : `${a == null ? "✗ nicht beantwortet" : `✗ Deine Antwort: ${esc(q.options[a])}`}<br>✓ Richtig: <b>${esc(q.options[q.answer])}</b>`}</div>
+          <div class="small">${ok ? `✓ ${esc(QV.solutionText(q, q.sol))}` : `${a == null ? "✗ nicht beantwortet" : `✗ Deine Antwort: ${esc(QV.givenText(q, a))}`}<br>✓ Richtig: <b>${esc(QV.solutionText(q, q.sol))}</b>`}</div>
           <button class="chip linkchip" data-skill="${q.node}">${esc(T.byId[q.node].title)}</button>
         </li>`;
       }).join("")}</ol>
@@ -232,10 +236,9 @@
     on("[data-count]", (b) => { cfg.count = b.dataset.count === "all" ? "all" : Number(b.dataset.count); saveCfg(); draw(); });
     const ci = body.querySelector("[data-countinput]");
     if (ci) ci.addEventListener("change", () => { const v = Math.max(1, Number(ci.value) || 1); cfg.count = v; saveCfg(); draw(); });
-    const gen = body.querySelector("[data-gen]");
-    if (gen) gen.addEventListener("change", () => { cfg.gen = gen.checked; saveCfg(); draw(); });
     on("[data-start]", start);
-    on("[data-opt]", (b) => { run.answers[run.i] = Number(b.dataset.opt); draw(); });
+    on("[data-practicesem]", () => { modal.close(true); ST.practice.open({ scope: "sem", sem: cfg.key }); });
+    if (view === "run") QV.wire(body, run.questions[run.i], { get: () => run.answers[run.i], set: (a) => { run.answers[run.i] = a; draw(); } });
     on("[data-goto]", (b) => { run.i = Number(b.dataset.goto); draw(); });
     on("[data-prev]", () => { run.i = Math.max(0, run.i - 1); draw(); });
     on("[data-next]", () => { run.i = Math.min(run.questions.length - 1, run.i + 1); draw(); });
@@ -251,7 +254,7 @@
     if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     const q = run.questions[run.i];
     if (/^[1-9]$/.test(e.key) && Number(e.key) <= q.order.length) {
-      run.answers[run.i] = q.order[Number(e.key) - 1];
+      run.answers[run.i] = QV.pick(q, run.answers[run.i], q.order[Number(e.key) - 1]);
       draw();
     } else if (e.key === "Enter") {
       if (run.i === run.questions.length - 1) submit(); else { run.i++; draw(); }

@@ -18,7 +18,7 @@
       const a = ns.reduce((x, n) => x + ST.doneCount(n, s), 0), b = ns.reduce((x, n) => x + n.reqs.length, 0);
       return pct(a, b);
     };
-    const dates = [...Object.values(s.checked), ...Object.values(s.quiz).map((q) => q.at)].sort();
+    const dates = Object.values(s.checked).sort();
     const lv = ST.game.level(s), rk = ST.game.rank(s);
     return {
       id: p.id, name: p.name, s,

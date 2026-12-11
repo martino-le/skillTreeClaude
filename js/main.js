@@ -185,15 +185,17 @@
       <div class="menu-label">Zeitpunkt (Wann)</div>
       <div class="fchips">${chip("data-sem", "all", f.sem === "all", "Alle")}${Object.entries(ST.SEM_LABELS).map(([k, l]) => chip("data-sem", k, f.sem === k, l)).join("")}</div>
       <div class="menu-label">Lernort (Wo)</div>
-      <div class="fchips">${chip("data-wo", "Labor", f.wo.Labor, "Labor")}${chip("data-wo", "Team", f.wo.Team, "Team")}</div>
+      <div class="fchips">${ST.LERNORTE.map((w) => chip("data-wo", w, f.wo[w] !== false, w === "Schule" ? "Berufsschule" : w)).join("")}</div>
       <div class="menu-label">Ausbilder*in / Abteilung (Wer)</div>
       <div class="fchips">${wers.map((w) => chip("data-wer", w, f.wer.includes(w), w)).join("")}${chip("data-wer", "—", f.wer.includes("—"), "ohne Angabe")}</div>
       <p class="muted small">Skills ohne passende Anforderung werden ausgeblendet. In der Seitenleiste erscheinen nur passende Anforderungen.</p>
       <div class="p-actions"><button class="btn small" data-freset ${ST.filterActive() ? "" : "disabled"}>Filter zurücksetzen</button></div>`;
     $$("#filterPop [data-sem]").forEach((b) => b.addEventListener("click", () => { f.sem = b.dataset.sem; filtersChanged(); }));
     $$("#filterPop [data-wo]").forEach((b) => b.addEventListener("click", () => {
-      f.wo[b.dataset.wo] = !f.wo[b.dataset.wo];
-      if (!f.wo.Labor && !f.wo.Team) f.wo[b.dataset.wo === "Labor" ? "Team" : "Labor"] = true;
+      const w = b.dataset.wo;
+      f.wo[w] = f.wo[w] === false;
+      // mindestens ein Lernort bleibt aktiv
+      if (ST.LERNORTE.every((x) => f.wo[x] === false)) f.wo[w] = true;
       filtersChanged();
     }));
     $$("#filterPop [data-wer]").forEach((b) => b.addEventListener("click", () => {
@@ -209,7 +211,7 @@
     ST.render();
   }
   ST.on("clearfilters", () => {
-    ST.ui.filters = { sem: "all", wo: { Labor: true, Team: true }, wer: [] };
+    ST.ui.filters = { sem: "all", wo: { Labor: true, Team: true, Schule: true }, wer: [] };
     filtersChanged();
   });
 
@@ -221,6 +223,7 @@
       <div class="menu-label">Fortschritt</div>
       <button data-act="overview">🏅 Übersicht, Erfolge & Aktivität</button>
       <button data-act="exam">📝 Semesterprüfungen <kbd>E</kbd></button>
+      <button data-act="practice">🎯 Üben <kbd>U</kbd></button>
       <button data-act="report">📄 Ausbildungsnachweis (Drucken/PDF)</button>
       <button data-act="reportHtml">⬇ Ausbildungsnachweis als HTML</button>
       ${isTrainer() ? `<button data-act="dashboard">👥 Trainer-Übersicht</button>` : ""}
@@ -230,9 +233,6 @@
         ? `<button data-act="review">📥 Eingereichte Fragen prüfen ${ST.suggest.pendingCount() ? `<span class="count-badge">${ST.suggest.pendingCount()}</span>` : ""}</button>`
         : `<button data-act="suggest">✍️ Eigene Frage einreichen …</button>`}` : ""}
       <hr>
-      ${isTrainer() ? `<div class="menu-label">Für alle Lehrlinge</div>
-      <label class="menu-check" title="Skills mit Quiz gelten erst nach bestandenem Quiz als gemeistert"><input type="checkbox" data-quizreq ${s.quizRequired ? "checked" : ""}> Quiz zum Meistern erforderlich</label>
-      <hr>` : ""}
       <div class="menu-label">Ansicht</div>
       ${cb("autoCollapse", "Fertige Lehrjahre einklappen", "Vollständig abgeschlossene Lehrjahre automatisch einklappen")}
       <label class="menu-check" title="Sound beim Abhaken und Meistern (gilt für dieses Gerät)"><input type="checkbox" data-sound ${ST.fx.soundOn ? "checked" : ""}> Sound-Effekte</label>
@@ -247,16 +247,6 @@
       ${isTrainer() ? `<button data-act="editor">✏️ ${ST.ui.editMode ? "Editor beenden" : "Skilltree bearbeiten"}</button>` : ""}
       <button data-act="shortcuts">⌨ Tastenkürzel</button>`;
     $$("#menu [data-act]").forEach((b) => b.addEventListener("click", () => { closeMenus(); menuAction(b.dataset.act); }));
-    const qr = $("#menu [data-quizreq]");
-    if (qr) qr.addEventListener("change", async () => {
-      try {
-        const r = await ST.store.setQuizRequired(qr.checked);
-        const before = ST.derive();
-        ST.state.settings.quizRequired = r.quizRequired;
-        ST.afterChange(before);
-        ST.toast("🧠", r.quizRequired ? "Quiz ist jetzt für alle zum Meistern erforderlich" : "Quiz ist jetzt für alle optional");
-      } catch (e) { qr.checked = !qr.checked; ST.toast("⚠️", e.message, "err"); }
-    });
     const snd = $("#menu [data-sound]");
     if (snd) snd.addEventListener("change", () => ST.fx.setSound(snd.checked));
     $$("#menu [data-setting]").forEach((c) => c.addEventListener("change", () => {
@@ -273,6 +263,7 @@
     switch (a) {
       case "overview": return ST.game.openOverview("progress");
       case "exam": return ST.exam.open();
+      case "practice": return ST.practice.open();
       case "report": return ST.report.open();
       case "reportHtml": return ST.report.download();
       case "dashboard": return isTrainer() && ST.dashboard.open();
@@ -306,7 +297,7 @@
   }
 
   async function resetProgress() {
-    if (!confirm(`Fortschritt von „${ST.state.profile.name}“ zurücksetzen?\n\nGelöscht werden alle Haken, Notizen und bestandenen Quizzes. Prüfungsergebnisse bleiben erhalten.\nDas kann nicht rückgängig gemacht werden.`)) return;
+    if (!confirm(`Fortschritt von „${ST.state.profile.name}“ zurücksetzen?\n\nGelöscht werden alle Haken, Markierungen und Notizen. Prüfungsergebnisse bleiben erhalten.\nDas kann nicht rückgängig gemacht werden.`)) return;
     try {
       await ST.store.flush();
       await ST.store.resetProgress(ST.store.profileId);
@@ -315,7 +306,7 @@
     } catch (e) { ST.toast("⚠️", e.message, "err"); }
   }
 
-  // Import (nur Trainer): ersetzt Haken, Notizen und bestandene Quizzes des angezeigten Profils
+  // Import (nur Trainer): ersetzt Haken, Markierungen und Notizen des angezeigten Profils
   $("#importFile").addEventListener("change", async (e) => {
     const f = e.target.files[0];
     e.target.value = "";
@@ -337,6 +328,7 @@
     const rows = [
       ["← → ↑ ↓", "Zum benachbarten Skill wechseln"],
       ["1 – 9", "Anforderung Nr. 1–9 des offenen Skills ab-/anhaken"],
+      ["Umschalt + 1 – 9", "Anforderung Nr. 1–9 als 👁 angeschaut markieren (gelesen, noch nicht erledigt)"],
       ["Leertaste", "Fokussierte Checkbox umschalten"],
       ["P", "Pfad zum offenen Skill hervorheben"],
       ["/", "Suche fokussieren"],
@@ -344,6 +336,7 @@
       ["Strg + Mausrad", "Zoomen"],
       ["L", "Zwischen Baum- und Listenansicht wechseln"],
       ["E", "Semesterprüfungen öffnen (in der Prüfung: 1–4 Antwort, Enter weiter)"],
+      ["U", "Üben: Prüfungsfragen ohne Note, Lösung nach jeder Frage"],
       ["Esc", "Pfad / Seitenleiste / Dialog schließen"],
       ["?", "Diese Hilfe"]
     ];
@@ -448,6 +441,7 @@
       else listNavigate(e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 1);
       return;
     }
+    if (e.shiftKey && /^Digit[1-9]$/.test(e.code)) { e.preventDefault(); return ST.panel.toggleSeen(Number(e.code.slice(5)) - 1); }
     if (/^[1-9]$/.test(e.key)) { e.preventDefault(); return ST.panel.toggleReq(Number(e.key) - 1); }
     if (e.key === "p" || e.key === "P") {
       if (ST.ui.selected) ST.setPath(ST.ui.pathTo === ST.ui.selected ? null : ST.ui.selected);
@@ -457,6 +451,7 @@
     if (e.key === "?") return shortcuts();
     if (e.key === "l" || e.key === "L") return setView(ST.ui.view === "tree" ? "list" : "tree");
     if (e.key === "e" || e.key === "E") return ST.exam.open();
+    if (e.key === "u" || e.key === "U") return ST.practice.open();
   });
 
   function listNavigate(d) {

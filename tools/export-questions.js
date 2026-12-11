@@ -23,6 +23,14 @@ const CONTENT = path.join(ROOT, "content.js");
 const EXAMS = path.join(ROOT, "exam-questions.js");
 
 const s = (v) => JSON.stringify(String(v));
+const Shared = require("../js/shared.js");
+
+// Frage mit neuem Fragetyp (Multiple Choice, Lückentext, Drag & Drop) als Objekt schreiben
+function typedItem(q, posId, withD) {
+  const t = Shared.qType(q);
+  const sol = Shared.usesAnswers(q) ? `answers: [${q.answers.join(", ")}]` : `answer: ${q.answer}`;
+  return `{ ${q.id && q.id !== posId ? `id: ${s(q.id)}, ` : ""}type: ${s(t)}, ${withD ? `d: ${q.d || 2}, ` : ""}q: ${s(q.q)}, options: [${q.options.map(s).join(", ")}], ${sol} }`;
+}
 
 // Kopf (Kommentar) einer Datei bis zur Markierung übernehmen
 function head(file, marker) {
@@ -59,12 +67,14 @@ function render(tree) {
     "window.SKILL_EXTRAS = {\n  resources: {\n" +
     section(res, "    ", (r) => `{ title: ${s(r.title || "")}, url: ${s(r.url)} }`) +
     "\n  },\n\n  quizzes: {\n" +
-    section(quiz, "    ", (q, i, id) => `{ ${q.id && q.id !== `${id}.quiz.${i + 1}` ? `id: ${s(q.id)}, ` : ""}q: ${s(q.q)}, options: [${q.options.map(s).join(", ")}], answer: ${q.answer} }`) +
+    section(quiz, "    ", (q, i, id) => Shared.qType(q) !== "single" ? typedItem(q, `${id}.quiz.${i + 1}`, !!q.d)
+      : `{ ${q.id && q.id !== `${id}.quiz.${i + 1}` ? `id: ${s(q.id)}, ` : ""}q: ${s(q.q)}, options: [${q.options.map(s).join(", ")}], answer: ${q.answer} }`) +
     "\n  }\n};\n";
 
   // Prüfungsfragen: richtige Antwort zuerst (wird beim Anzeigen gemischt)
   const exams = head(EXAMS, "  return {") + "  return {\n" +
     section(exam, "    ", (q, i, id) => {
+      if (Shared.qType(q) !== "single") return typedItem(q, `${id}.exam.${i + 1}`, true);
       const opts = [q.options[q.answer], ...q.options.filter((_, k) => k !== q.answer)].map(s).join(", ");
       const d = q.d || 2;
       return q.id && q.id !== `${id}.exam.${i + 1}` ? `QI(${s(q.id)}, ${d}, ${s(q.q)}, ${opts})` : `Q(${d}, ${s(q.q)}, ${opts})`;

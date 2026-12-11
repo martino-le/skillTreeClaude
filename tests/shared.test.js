@@ -26,43 +26,71 @@ test("Notenschlüssel (österreichische Skala)", () => {
 test("Fragenpool: Zählen ohne Lösungen ergibt dasselbe wie mit", () => {
   const tree = loadDefaultTree();
   const model = SH.buildModel(tree);
-  const noAnswers = SH.buildModel({ ...tree, nodes: tree.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ answer, ...q }) => q), exam: n.exam.map(({ answer, ...q }) => q) })) });
+  const noAnswers = SH.buildModel({ ...tree, nodes: tree.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ answer, answers, ...q }) => q), exam: n.exam.map(({ answer, answers, ...q }) => q) })) });
   for (const sem of SH.semesters(model)) {
     const semNA = SH.semesters(noAnswers).find((x) => x.key === sem.key);
-    assert.deepEqual(SH.examCounts(noAnswers, semNA, false, { requireAnswer: false }), SH.examCounts(model, sem, false), sem.key);
+    assert.deepEqual(SH.examCounts(noAnswers, semNA, { requireAnswer: false }), SH.examCounts(model, sem), sem.key);
   }
   // ohne answer ist eine Frage für die echte Prüfung nicht gültig
   assert.equal(SH.fachQuestions(noAnswers.nodes).length, 0);
 });
 
-test("Lehrplanfragen haben die richtige Antwort und eindeutige Optionen", () => {
-  const model = SH.buildModel(loadDefaultTree());
-  const sem = SH.semesters(model)[0];
-  const qs = SH.genQuestions(model, sem.nodes);
-  assert.ok(qs.length > 20);
-  for (const q of qs) {
-    assert.equal(new Set(q.options).size, q.options.length, q.q);
-    assert.ok(q.options.length >= 3);
-    assert.equal(q.answer, 0);
-  }
-});
-
 test("Auswahl verteilt die Fragen über die Skills", () => {
   const model = SH.buildModel(loadDefaultTree());
   const sem = SH.semesters(model).find((x) => x.nodes.length >= 5);
-  const pool = SH.examPool(model, sem, "mix", true);
-  const picked = SH.pickQuestions(pool, sem.nodes.length);
-  assert.equal(picked.length, sem.nodes.length);
-  assert.equal(new Set(picked.map((q) => q.node)).size, sem.nodes.length, "je Skill eine Frage");
+  const pool = SH.examPool(model, sem, "mix");
+  const withQ = new Set(pool.map((q) => q.node)).size;
+  assert.ok(withQ >= 5);
+  const picked = SH.pickQuestions(pool, withQ);
+  assert.equal(picked.length, withQ);
+  assert.equal(new Set(picked.map((q) => q.node)).size, withQ, "je Skill eine Frage");
+});
+
+test("Keine automatisch erzeugten Lehrplanfragen mehr", () => {
+  const model = SH.buildModel(loadDefaultTree());
+  assert.equal(SH.genQuestions, undefined);
+  for (const sem of SH.semesters(model)) assert.ok(SH.examPool(model, sem, "mix").every((q) => q.kind === "fach"), sem.key);
 });
 
 test("Standardfragen: vier Antworten, gültige Lösung, stabile IDs", () => {
   const tree = loadDefaultTree();
   const ids = new Set();
   for (const n of tree.nodes) for (const q of [...n.quiz, ...n.exam]) {
-    assert.equal(q.options.length, 4, `${n.id}: ${q.q}`);
+    // Single Choice und Lückentext: vier Antworten; Multiple Choice und Drag & Drop: 2–6 Optionen
+    if (SH.usesAnswers(q)) assert.ok(q.options.length >= 2 && q.options.length <= 6, `${n.id}: ${q.q}`);
+    else assert.equal(q.options.length, 4, `${n.id}: ${q.q}`);
+    assert.equal(SH.questionError(q), null, q.q);
     assert.ok(SH.validQ(q), q.q);
     assert.ok(!ids.has(q.id), "doppelte ID " + q.id);
     ids.add(q.id);
+  }
+});
+
+test("Wahlfächer zählen nicht für den Schlussstein", () => {
+  const model = SH.buildModel(loadDefaultTree());
+  const cap = model.nodes.find((n) => n.requiresAll);
+  const anc = SH.ancestors(model, cap.id);
+  const electives = model.nodes.filter((n) => n.elective);
+  assert.ok(electives.length >= 3);
+  for (const n of electives) assert.ok(!anc.has(n.id), `${n.id} darf nicht Voraussetzung für ${cap.id} sein`);
+  assert.ok(anc.has("i_net1") && anc.has("w_money"), "neue Pflicht-Skills gehören dazu");
+});
+
+test("Stufe 4 „Sehr schwer“: alle Fragen von LAP-Wiederholung, je Skill mindestens zwei, eigene Prüfungsart", () => {
+  const tree = loadDefaultTree();
+  const lap = tree.nodes.find((n) => n.id === "l_repeat");
+  assert.equal(lap.quiz.length, 0, "frühere Quizfragen sind jetzt Prüfungsfragen der Stufe 4");
+  assert.ok(lap.exam.length >= 15);
+  assert.ok(lap.exam.every((q) => q.d === 4), "alle Fragen des Skills auf Stufe 4");
+  assert.equal(SH.LEVELS[4], "Sehr schwer");
+  for (const n of tree.nodes.filter((x) => !x.requiresAll)) {
+    assert.ok(n.exam.filter((q) => q.d === 4).length >= 2, `${n.id}: mindestens zwei Fragen der Stufe 4`);
+  }
+  const model = SH.buildModel(tree);
+  for (const sem of SH.semesters(model)) {
+    const c = SH.examCounts(model, sem);
+    assert.ok(c[4] >= 2 * sem.nodes.filter((n) => !n.requiresAll).length, sem.key);
+    assert.ok(SH.examPool(model, sem, "4").every((q) => q.d === 4));
+    assert.equal(c.mix, c[1] + c[2] + c[3] + c[4], "Gemischt enthält auch Stufe 4");
   }
 });

@@ -14,6 +14,8 @@ const qOf = (store, id) => store.get("SELECT * FROM questions WHERE id = ?", id)
 // Standardbaum mit Änderung (simuliert eine bearbeitete content.js / exam-questions.js)
 function changedDefaults(fn) { const t = loadDefaultTree(); fn(t); return t; }
 const node = (t, id) => t.nodes.find((n) => n.id === id);
+// ID der letzten Prüfungsfrage eines Skills (wird in den Tests entfernt)
+const lastExamId = (id) => node(loadDefaultTree(), id).exam.at(-1).id;
 
 test("frische Datenbank: nichts abzugleichen", async (t) => {
   const srv = await startServer();
@@ -37,7 +39,7 @@ test("geänderte, neue und entfernte Standardfragen werden übernommen", async (
   assert.deepEqual([p.added.length, p.updated.length, p.removed.length], [1, 1, 1]);
   assert.equal(qOf(store, "a_lang.quiz.1").q, "Neue Formulierung der ersten Frage?");
   assert.equal(qOf(store, "a_lang.quiz.3").answer, 2);
-  assert.equal(qOf(store, "a_types.exam.4"), undefined);
+  assert.equal(qOf(store, lastExamId("a_types")), undefined);
   assert.equal(Sync.plan(store, def).changes, 0, "zweiter Lauf ändert nichts mehr");
 });
 
@@ -69,11 +71,11 @@ test("aus den Dateien entfernt, aber in der Datenbank geändert → bleibt", asy
   const srv = await startServer();
   t.after(() => srv.stop());
   const store = srv.app.store;
-  store.run("UPDATE questions SET q = ? WHERE id = ?", "Lokal angepasst?", "a_types.exam.4");
+  store.run("UPDATE questions SET q = ? WHERE id = ?", "Lokal angepasst?", lastExamId("a_types"));
   const p = Sync.apply(store, changedDefaults((tr) => node(tr, "a_types").exam.pop()));
   assert.equal(p.removed.length, 0);
-  assert.equal(p.keptChanged[0].id, "a_types.exam.4");
-  assert.ok(qOf(store, "a_types.exam.4"));
+  assert.equal(p.keptChanged[0].id, lastExamId("a_types"));
+  assert.ok(qOf(store, lastExamId("a_types")));
 });
 
 test("gleiche Frage unter anderer ID (z. B. nach Export) wird nicht doppelt angelegt", async (t) => {
@@ -149,4 +151,57 @@ test("Export übernimmt Editor-Änderungen und freigegebene Fragen mit fester ID
   const fromFiles = JSON.parse(JSON.stringify(ex.exams.a_lang)).map((q, i) => ({ id: q.id || `a_lang.exam.${i + 1}`, fp: Sync.fingerprint("exam", q) }));
   const fromDb = tree.nodes.find((n) => n.id === "a_lang").exam.map((q) => ({ id: q.id, fp: Sync.fingerprint("exam", q) }));
   assert.deepEqual(fromFiles, fromDb);
+});
+
+// ── Neue Standard-Skills (since) in bestehende Datenbanken übernehmen ──
+// Simuliert eine Datenbank aus Version 1: ohne die Skills mit since: 2 und ohne Links auf sie
+function asVersion1(store) {
+  const def = loadDefaultTree();
+  const fresh = new Set(def.nodes.filter((n) => (n.since || 1) > 1).map((n) => n.id));
+  const nodes = def.nodes.filter((n) => !fresh.has(n.id)).map((n) => ({ ...n, prereqs: n.prereqs.filter((p) => !fresh.has(p)) }));
+  const used = new Set(nodes.map((n) => n.track));
+  store.writeTree({ ...def, tracks: def.tracks.filter((t) => used.has(t.id)), nodes });
+  store.setMeta(Sync.VERSION_KEY, 1);
+  return { def, fresh };
+}
+
+test("neue Standard-Skills werden übernommen, Fortschritt und Editor-Änderungen bleiben", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const store = s.app.store;
+  const { def, fresh } = asVersion1(store);
+  assert.ok(fresh.size > 40, "Version 2 bringt neue Skills");
+  // Fortschritt und eine Editor-Änderung im alten Baum
+  assert.equal((await s.lehrling.patch(`/api/progress/${s.lehrlingId}`, { checks: { set: ["a_lang.overview"] } })).status, 200);
+  const old = store.readTree();
+  old.nodes.find((n) => n.id === "a_lang").title = "Sprachen (bearbeitet)";
+  store.writeTree(old);
+
+  const r = Sync.applySkills(store, def);
+  assert.equal(r.added.length, fresh.size);
+  assert.ok(r.tracks.includes("infra") && r.tracks.includes("econ"));
+  assert.ok(r.links.includes("i_net1 → c_net"), "bestehender Skill bekommt neue Voraussetzung");
+  const tree = store.readTree();
+  assert.equal(tree.nodes.length, def.nodes.length);
+  assert.equal(tree.nodes.find((n) => n.id === "a_lang").title, "Sprachen (bearbeitet)");
+  assert.deepEqual(tree.nodes.find((n) => n.id === "i_net1").reqs[0].lp, "INF-1");
+  assert.ok(tree.nodes.find((n) => n.id === "m_plus").elective);
+  assert.ok(store.checkedSet(s.lehrlingId).has("a_lang.overview"));
+  // Fragen der neuen Skills kommen über den normalen Abgleich
+  const q = Sync.apply(store, def);
+  assert.ok(q.added.some((x) => x.skill === "i_net1"));
+  assert.ok(qOf(store, "i_net1.exam.1"));
+
+  // Ein danach gelöschter neuer Skill kommt nicht wieder
+  const cur = store.readTree();
+  store.writeTree({ ...cur, nodes: cur.nodes.filter((n) => n.id !== "w_startup") });
+  assert.deepEqual(Sync.applySkills(store, def).added, []);
+  assert.ok(!store.readTree().nodes.some((n) => n.id === "w_startup"));
+});
+
+test("frische Datenbank ist schon auf dem neuen Stand", async (t) => {
+  const srv = await startServer();
+  t.after(() => srv.stop());
+  assert.equal(srv.app.store.getMeta(Sync.VERSION_KEY), loadDefaultTree().version);
+  assert.deepEqual(Sync.applySkills(srv.app.store, loadDefaultTree()).added, []);
 });

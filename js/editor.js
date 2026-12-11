@@ -20,31 +20,56 @@
     errors = [];
     document.body.classList.toggle("editing", on);
     $("#editBar").hidden = !on;
-    ST.panel.resetQuiz();
     ST.render();
   }
 
   // ── Serialisierung Quiz / Ressourcen ──────────────────
-  // Optionales Präfix [1]/[2]/[3] vor der Frage = Schwierigkeit (für Prüfungsfragen)
-  const quizToText = (quiz) => (quiz || []).map((q) => [(q.d ? `[${q.d}] ` : "") + q.q, ...q.options.map((o, i) => (i === q.answer ? "* " : "- ") + o)].join("\n")).join("\n\n");
-  function textToQuiz(text, label = "Frage") {
+  // Optionales Präfix [1]/[2]/[3]/[4] vor der Frage = Schwierigkeit (für Prüfungsfragen)
+  // Fragetypen (Modell aus Quiz Realms):
+  //   * richtig / - falsch                       → Single Choice (genau ein *)
+  //   mehrere *                                  → Multiple Choice
+  //   Lücke @_ im Fragetext und genau ein *      → Lückentext (Auswahl für die Lücke)
+  //   = Begriff je Lücke @_ (der Reihe nach), - Ablenker → Drag & Drop
+  // Die feste ID (id) einer Frage bleibt erhalten, solange der Fragetext gleich bleibt.
+  const SH = window.STShared;
+  function quizToText(quiz) {
+    return (quiz || []).map((q) => {
+      const head = (q.d ? `[${q.d}] ` : "") + q.q;
+      if (SH.qType(q) === "dragdrop") {
+        const used = new Set(q.answers);
+        return [head, ...q.answers.map((i) => "= " + q.options[i]), ...q.options.filter((_, i) => !used.has(i)).map((o) => "- " + o)].join("\n");
+      }
+      const right = (i) => (SH.usesAnswers(q) ? q.answers.includes(i) : i === q.answer);
+      return [head, ...q.options.map((o, i) => (right(i) ? "* " : "- ") + o)].join("\n");
+    }).join("\n\n");
+  }
+  function textToQuiz(text, label = "Frage", prev = []) {
     const out = [], errs = [];
+    const idByText = new Map((prev || []).filter((x) => x.id).map((x) => [x.q, x.id]));
     text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).forEach((block, bi) => {
       const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
       let q = lines.shift();
       let d;
-      const dm = q.match(/^\[([123])\]\s*/);
+      const dm = q.match(/^\[([1234])\]\s*/);
       if (dm) { d = Number(dm[1]); q = q.slice(dm[0].length); }
-      const options = [];
-      let answer = -1;
+      const options = [], right = [], blanks = [], wrong = [];
       for (const l of lines) {
-        if (/^\*/.test(l)) { if (answer >= 0) errs.push(`Frage ${bi + 1}: mehr als eine richtige Antwort (*)`); answer = options.length; options.push(l.replace(/^\*\s*/, "")); }
-        else if (/^-/.test(l)) options.push(l.replace(/^-\s*/, ""));
-        else errs.push(`Frage ${bi + 1}: Zeile „${l}“ muss mit * (richtig) oder - (falsch) beginnen`);
+        if (/^\*/.test(l)) { right.push(options.length); options.push(l.replace(/^\*\s*/, "")); }
+        else if (/^=/.test(l)) blanks.push(l.replace(/^=\s*/, ""));
+        else if (/^-/.test(l)) { const o = l.replace(/^-\s*/, ""); options.push(o); wrong.push(o); }
+        else errs.push(`${label} ${bi + 1}: Zeile „${l}“ muss mit * (richtig), = (Begriff für eine Lücke) oder - (falsch) beginnen`);
       }
-      if (options.length < 2) errs.push(`${label} ${bi + 1}: mindestens 2 Antworten nötig`);
-      if (answer < 0) errs.push(`${label} ${bi + 1}: keine richtige Antwort (*) markiert`);
-      out.push(d ? { d, q, options, answer } : { q, options, answer });
+      let item;
+      if (blanks.length) {
+        if (right.length) errs.push(`${label} ${bi + 1}: * und = nicht mischen (= für Drag & Drop, * für Auswahlfragen)`);
+        item = SH.dragdropFrom(q, blanks, wrong);
+      } else if (right.length > 1) item = { type: "multiple", q, options, answers: right };
+      else item = { ...(SH.countGaps(q) === 1 ? { type: "dropdown" } : {}), q, options, answer: right.length ? right[0] : -1 };
+      if (!blanks.length && !right.length) errs.push(`${label} ${bi + 1}: keine richtige Antwort (*) markiert`);
+      else { const e = SH.questionError(item); if (e) errs.push(`${label} ${bi + 1}: ${e}`); }
+      if (d) item.d = d;
+      if (idByText.has(q)) item.id = idByText.get(q);
+      out.push(item);
     });
     return { quiz: out, errs };
   }
@@ -101,6 +126,7 @@
           <label class="f">Lehrjahr<select data-f="year">${Array.from({ length: maxYear }, (_, i) => i + 1).map((y) => `<option value="${y}" ${y === draft.year ? "selected" : ""}>${y}. Lehrjahr</option>`).join("")}</select></label>
         </div>
         <label class="f-check"><input type="checkbox" data-f="requiresAll" ${draft.requiresAll ? "checked" : ""}> Schlussstein – erst freigeschaltet, wenn alle anderen Skills gemeistert sind</label>
+        <label class="f-check"><input type="checkbox" data-f="elective" ${draft.elective ? "checked" : ""}> Wahlfach – Freigegenstand, zählt nicht für Schlussstein, Lehrjahr und Rang</label>
 
         <h3>Voraussetzungen <span class="muted">(${draft.prereqs.length})</span></h3>
         <input class="pr-search" data-prsearch placeholder="Skills filtern …" value="${esc(prereqQuery)}">
@@ -109,14 +135,14 @@
         <h3>Anforderungen <span class="muted">(${draft.reqs.length})</span></h3>
         <div class="req-edit-list">
           ${draft.reqs.map((r, i) => `<div class="req-edit">
-            <div class="re-head"><span class="muted small">#${i + 1} · ID ${esc(r.k)} · ${r.src != null ? `📄 Lehrstoff Zeile ${esc([].concat(r.src).join(", "))}` : `<span style="color:#a77bff">eigene Anforderung (ohne Quelle)</span>`}</span>
+            <div class="re-head"><span class="muted small">#${i + 1} · ID ${esc(r.k)} · ${ST.srcLabel(r) ? `📄 ${esc(ST.srcLabel(r))}` : `<span style="color:#a77bff">eigene Anforderung (ohne Quelle)</span>`}</span>
               <span><button class="icon-btn small" data-move="${i}|-1" title="Nach oben" ${i === 0 ? "disabled" : ""}>↑</button>
               <button class="icon-btn small" data-move="${i}|1" title="Nach unten" ${i === draft.reqs.length - 1 ? "disabled" : ""}>↓</button>
               <button class="icon-btn small danger" data-delreq="${i}" title="Anforderung entfernen">✕</button></span></div>
             <textarea data-r="${i}|t" rows="2" placeholder="Anforderung">${esc(r.t)}</textarea>
             <div class="f-row four">
               <label class="f">Lj<input type="number" min="1" max="9" data-r="${i}|lj" value="${esc(r.lj)}"></label>
-              <label class="f">Wo<select data-r="${i}|wo">${["Labor", "Team"].map((w) => `<option ${w === r.wo ? "selected" : ""}>${w}</option>`).join("")}</select></label>
+              <label class="f">Wo<select data-r="${i}|wo">${ST.LERNORTE.map((w) => `<option ${w === r.wo ? "selected" : ""}>${w}</option>`).join("")}</select></label>
               <label class="f">Wann<input data-r="${i}|wann" value="${esc(r.wann || "")}" placeholder="z. B. 1. Semester"></label>
               <label class="f">Wer<input data-r="${i}|wer" value="${esc(r.wer || "")}" placeholder="z. B. TT"></label>
             </div>
@@ -127,13 +153,17 @@
         <h3>Lernressourcen</h3>
         <textarea data-f="resText" rows="4" placeholder="Titel | https://…   (eine pro Zeile)">${esc(draft.resText)}</textarea>
 
-        <h3>Quiz</h3>
+        <h3>Leichte Prüfungsfragen</h3>
+        <p class="muted small">Fließen als „leicht“ in die Semesterprüfungen ein.</p>
         <textarea data-f="quizText" rows="7" class="mono" placeholder="Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort&#10;&#10;Nächste Frage? …">${esc(draft.quizText)}</textarea>
         <p class="muted small">Format: Frage in eine Zeile, darunter Antworten – <code>*</code> = richtig, <code>-</code> = falsch. Fragen durch eine Leerzeile trennen.</p>
 
         <h3>Prüfungsfragen <span class="muted">(Semesterprüfungen)</span></h3>
         <textarea data-f="examText" rows="7" class="mono" placeholder="[2] Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort">${esc(draft.examText)}</textarea>
-        <p class="muted small">Wie beim Quiz, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer (ohne Angabe: mittel).</p>
+        <p class="muted small">Fragetypen: mehrere <code>*</code> = Multiple Choice ·
+          Lücke <code>@_</code> im Fragetext und ein <code>*</code> = Lückentext ·
+          Lücken <code>@_</code> mit <code>= Begriff</code> je Lücke (der Reihe nach) und <code>-</code> Ablenkern = Drag &amp; Drop.</p>
+        <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer, <code>[4]</code> sehr schwer (ohne Angabe: mittel).</p>
 
         <div class="p-actions sticky-actions">
           <button class="btn primary" data-save>💾 Speichern</button>
@@ -210,8 +240,8 @@
       const dn = T.byId[dep];
       if (dn.year < d.year) errors.push(`„${dn.title}“ (${dn.year}. Lj) baut auf diesem Skill auf – Lehrjahr darf nicht später sein`);
     }
-    const qz = textToQuiz(d.quizText || "", "Quizfrage");
-    const ex = textToQuiz(d.examText || "", "Prüfungsfrage");
+    const qz = textToQuiz(d.quizText || "", "Leichte Prüfungsfrage", T.byId[id].quiz);
+    const ex = textToQuiz(d.examText || "", "Prüfungsfrage", T.byId[id].exam);
     const rs = textToRes(d.resText || "");
     errors.push(...qz.errs, ...ex.errs, ...rs.errs);
     if (errors.length) { ST.panel.render(); $("#panelBody").scrollTop = 0; return; }
@@ -221,6 +251,7 @@
     delete node.resText;
     delete node.examText;
     if (!node.requiresAll) delete node.requiresAll;
+    if (!node.elective) delete node.elective;
     const data = ST.clone(ST.treeData);
     data.nodes = data.nodes.map((x) => (x.id === id ? node : x));
     await commitTree(data, "Skill gespeichert");
@@ -338,7 +369,7 @@
     const body = m.querySelector(".modal-body");
     let p;
     try { p = await ST.store.syncPreview(); } catch (e) { body.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-    const kind = (k) => (k === "exam" ? "Prüfung" : "Quiz");
+    const kind = (k) => (k === "exam" ? "Prüfung" : "Prüfung (leicht)");
     const list = (title, items, note) => items.length ? `<h3>${title} <span class="muted">(${items.length})</span></h3>
       ${note ? `<p class="muted small">${note}</p>` : ""}
       <ul class="sync-list">${items.slice(0, 50).map((x) => `<li><span class="chip">${esc(x.skillTitle)} · ${kind(x.kind)}</span> ${esc(x.q)}${x.reason ? ` <span class="muted small">(${esc(x.reason)})</span>` : ""}</li>`).join("")}

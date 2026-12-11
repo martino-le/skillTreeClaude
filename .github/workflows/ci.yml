@@ -22,6 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: pdftotext installieren (Lehrplantexte gegen die PDFs prüfen)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Herkunft der Anforderungen prüfen
         run: node tools/check-sources.js
       - name: Antwortlängen der Fragen prüfen

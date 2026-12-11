@@ -34,6 +34,7 @@
   // Vergleichbarer Ausschnitt des Zustands
   const snapshot = (s) => ({
     checked: { ...s.checked },
+    seen: { ...s.seen },
     notes: Object.fromEntries(Object.entries(s.notes).map(([k, v]) => [k, JSON.stringify({ text: v.text || "", links: v.links || [] })])),
     settings: JSON.stringify({ autoCollapse: !!s.settings.autoCollapse, collapsed: s.settings.collapsed || {} })
   });
@@ -41,11 +42,14 @@
   function diff(prev, cur) {
     const set = Object.keys(cur.checked).filter((k) => !(k in prev.checked));
     const unset = Object.keys(prev.checked).filter((k) => !(k in cur.checked));
+    const seenSet = Object.keys(cur.seen).filter((k) => !(k in prev.seen));
+    const seenUnset = Object.keys(prev.seen).filter((k) => !(k in cur.seen));
     const upsert = {}, remove = [];
     for (const [k, v] of Object.entries(cur.notes)) if (prev.notes[k] !== v) upsert[k] = JSON.parse(v);
     for (const k of Object.keys(prev.notes)) if (!(k in cur.notes)) remove.push(k);
     const out = {};
     if (set.length || unset.length) out.checks = { set, unset };
+    if (seenSet.length || seenUnset.length) out.seen = { set: seenSet, unset: seenUnset };
     if (Object.keys(upsert).length || remove.length) out.notes = { upsert, remove };
     if (prev.settings !== cur.settings) out.settings = JSON.parse(cur.settings);
     return Object.keys(out).length ? out : null;
@@ -74,7 +78,6 @@
     logout() { return req("POST", "api/logout", {}); },
     createAccount(name, password, role) { return req("POST", "api/accounts", { name, password, role }); },
     updateAccount(id, patch) { return req("PATCH", "api/accounts/" + encodeURIComponent(id), patch); },
-    setQuizRequired(on) { return req("PUT", "api/settings", { quizRequired: !!on }); },
 
     // ── Profile ──
     async listProfiles() { return (await req("GET", "api/profiles")).profiles; },
@@ -105,6 +108,7 @@
         this.synced = cur;
         // Zeitpunkte vom Server übernehmen (der Server bestimmt, wann abgehakt wurde)
         if (id === this.profileId) for (const [k, at] of Object.entries(r.checked || {})) if (ST.state.checked[k]) { ST.state.checked[k] = at; this.synced.checked[k] = at; }
+        if (id === this.profileId) for (const [k, at] of Object.entries(r.seen || {})) if (ST.state.seen[k]) { ST.state.seen[k] = at; this.synced.seen[k] = at; }
         this.showSaved();
       } catch (e) {
         setSave("Speichern fehlgeschlagen", "err", e.message);
@@ -114,8 +118,9 @@
     resetProgress(id) { return req("DELETE", "api/progress/" + encodeURIComponent(id)); },
     importProgress(id, raw) { return req("PUT", "api/progress/" + encodeURIComponent(id), raw); },
 
-    // ── Quiz & Prüfungen (Bewertung am Server) ──
-    submitQuiz(nodeId, answers) { return req("POST", "api/quiz/" + encodeURIComponent(nodeId), { answers }); },
+    // ── Üben (eine Antwort prüfen, Lösung sofort) ──
+    practiceCheck(id, answer) { return req("POST", "api/practice/check", { id, answer }); },
+    // ── Prüfungen (Bewertung am Server) ──
     startExam(cfg) { return req("POST", "api/exams", cfg); },
     submitExam(id, answers) { return req("POST", "api/exams/" + encodeURIComponent(id) + "/submit", { answers }); },
 

@@ -44,17 +44,13 @@ test("Notizen mit Links; nur http(s)-Links werden gespeichert", async (t) => {
   assert.equal(st.notes[id], undefined);
 });
 
-test("Ansicht-Einstellungen gehören zum Konto, Quiz-Pflicht stellt nur der Trainer ein", async (t) => {
+test("Ansicht-Einstellungen gehören zum Konto", async (t) => {
   const s = await withUsers();
   t.after(() => s.stop());
   await s.lehrling.patch(`/api/progress/${s.lehrlingId}`, { settings: { autoCollapse: true, collapsed: { 1: true, x: true } } });
   const st = (await s.lehrling.get(`/api/progress/${s.lehrlingId}`)).data;
   assert.equal(st.settings.autoCollapse, true);
   assert.deepEqual(st.settings.collapsed, { 1: true });
-  assert.equal(st.settings.quizRequired, true);
-  assert.equal((await s.lehrling.put("/api/settings", { quizRequired: false })).status, 403);
-  assert.equal((await s.trainer.put("/api/settings", { quizRequired: false })).data.quizRequired, false);
-  assert.equal((await s.lehrling.get(`/api/progress/${s.lehrlingId}`)).data.settings.quizRequired, false);
 });
 
 test("Lehrlinge können keinen kompletten Stand hochladen (keine gefälschten Quiz/Prüfungen)", async (t) => {
@@ -96,4 +92,26 @@ test("abgehakte Anforderungen bleiben erhalten, wenn sie aus dem Baum verschwind
   n.reqs.unshift(removed);
   await s.trainer.put("/api/tree", tree);
   assert.ok((await s.lehrling.get(`/api/progress/${s.lehrlingId}`)).data.checked["a_lang.overview"]);
+});
+
+test("„angeschaut“ für Anforderungen und Skills – Abhaken ersetzt die Markierung", async (t) => {
+  const s = await withUsers();
+  t.after(() => s.stop());
+  const url = `/api/progress/${s.lehrlingId}`;
+  let r = await s.lehrling.patch(url, { seen: { set: ["a_lang.overview", "a_lang.paradigms", "i_net1"] } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(Object.keys(r.data.seen).sort(), ["a_lang.overview", "a_lang.paradigms", "i_net1"]);
+  let st = (await s.lehrling.get(url)).data;
+  assert.ok(st.seen["i_net1"] && st.seen["a_lang.overview"]);
+  // Abhaken entfernt „angeschaut“, und Erledigtes lässt sich nicht als angeschaut markieren
+  await s.lehrling.patch(url, { checks: { set: ["a_lang.overview"] } });
+  r = await s.lehrling.patch(url, { seen: { set: ["a_lang.overview"], unset: ["a_lang.paradigms"] } });
+  st = (await s.lehrling.get(url)).data;
+  assert.equal(st.seen["a_lang.overview"], undefined);
+  assert.equal(st.seen["a_lang.paradigms"], undefined);
+  assert.ok(st.seen["i_net1"]);
+  // Unbekannte IDs werden abgelehnt, Zurücksetzen löscht auch „angeschaut“
+  assert.equal((await s.lehrling.patch(url, { seen: { set: ["gibt_es_nicht"] } })).status, 400);
+  assert.equal((await s.lehrling.del(url)).status, 200);
+  assert.deepEqual((await s.lehrling.get(url)).data.seen, {});
 });
