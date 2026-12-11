@@ -263,9 +263,9 @@ public sealed class TreeLayout
 }
 
 /// <summary>Eintrag aus GET /api/profiles.</summary>
-public sealed record ProfileInfo(string Id, string Name, string Role, bool HasPassword)
+public sealed record ProfileInfo(string Id, string Name, string Role, bool HasPassword, string? UpdatedAt = null)
 {
     public static List<ProfileInfo> List(JsonNode? r) =>
         (r?["profiles"] as JsonArray ?? []).OfType<JsonObject>().Select(p => new ProfileInfo(
-            (string?)p["id"] ?? "", (string?)p["name"] ?? "", (string?)p["role"] ?? "lehrling", p["hasPassword"]?.GetValue<bool>() == true)).ToList();
+            (string?)p["id"] ?? "", (string?)p["name"] ?? "", (string?)p["role"] ?? "lehrling", p["hasPassword"]?.GetValue<bool>() == true, (string?)p["updatedAt"])).ToList();
 }

@@ -71,9 +71,14 @@
       @if (open == "menu")
       {
         <div class="menu-list">
+          @if (MenuContent != null) { <div class="bz-menu-extra" @onclick="@(() => open = null)">@MenuContent</div> }
           <div class="menu-label">Neue Oberfläche (Vorschau)</div>
           <a href="/neu@(viewingOther ? "?profil=" + Uri.EscapeDataString(ProfileId) : "")">🌳 Skilltree</a>
-          @if (trainer) { <a href="/neu/uebersicht">👥 Trainer-Übersicht</a> }
+          @if (trainer)
+          {
+            <a href="/neu/uebersicht">👥 Trainer-Übersicht</a>
+            <a href="/neu/konten">👤 Konten verwalten</a>
+          }
           <hr>
           <div class="menu-label">Bisherige Oberfläche</div>
           <a href="@Old("overview")">🏅 Übersicht, Erfolge &amp; Aktivität</a>
@@ -110,6 +115,7 @@
     [Parameter] public EventCallback<string> OnProfile { get; set; }
     [Parameter] public EventCallback<int> OnYear { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? MenuContent { get; set; }
 
     string? open;
     string theme = "dark";

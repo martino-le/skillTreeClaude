@@ -98,5 +98,18 @@ window.stNeu = (() => {
   }
   new ResizeObserver(syncTop).observe(document.documentElement);
 
-  return { init, zoomBy: (f) => setZoom(zoom * f), fit, panel, scrollToYear, theme, currentTheme, syncTop };
+  // Einstellungen pro Gerät (gleiche Schlüssel wie die bisherige Oberfläche, Werte als JSON-Text)
+  const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* */ } };
+  // Datei zum Herunterladen anbieten (Export)
+  function download(filename, text) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const narrow = () => window.innerWidth < 760;
+
+  return { init, zoomBy: (f) => setZoom(zoom * f), fit, panel, scrollToYear, theme, currentTheme, syncTop, lsGet, lsSet, download, narrow };
 })();
