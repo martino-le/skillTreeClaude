@@ -218,6 +218,36 @@ Skilltree geprüft; im Editor angelegte Anforderungen gelten dort als „eigene 
 Nur die Anforderungen stammen aus dem Dokument – Skill-Gruppierung, Titel, Beschreibungen, Abhängigkeiten,
 Quizfragen und Lernressourcen sind redaktionell ergänzt.
 
+## Fragetypen
+
+Neben Single Choice gibt es (Modell aus Quiz Realms, siehe `js/shared.js`):
+
+| Typ | Feld `type` | Lösung | Bedienung |
+|---|---|---|---|
+| Single Choice | – (Standard) | `answer` = Index | eine Antwort anklicken |
+| Multiple Choice | `multiple` | `answers` = Indizes | alle richtigen auswählen, dann „Antwort prüfen“ |
+| Lückentext | `dropdown` | `answer` = Index | Auswahl erscheint in der Lücke `@_` des Fragetexts |
+| Drag & Drop | `dragdrop` | `answers[i]` = Index des Begriffs für Lücke `i` | Begriffe in die Lücken `@_` ziehen oder anklicken |
+
+In den Dateien stehen Fragen mit Typ als Objekt, z. B.
+`{ id: "…", type: "multiple", d: 2, q: "…", options: [...], answers: [0, 2] }`. Im Editor: mehrere `*` = Multiple Choice,
+`@_` im Text mit einem `*` = Lückentext, `= Begriff` je Lücke plus `-` Ablenker = Drag & Drop. Bewertet wird
+weiterhin nur am Server; Lehrlinge bekommen Typ und Zahl der Lücken, aber keine Lösung. Eingereichte Fragen
+(„Eigene Frage einreichen“) sind weiterhin nur Single Choice.
+
+## Fragen aus Quiz Realms übernehmen
+
+```
+node tools/import-quizrealms.js --dry-run   # anzeigen, was übernommen würde
+node tools/import-quizrealms.js             # in exam-questions.js schreiben
+```
+
+Liest `../quiz-realms/Data/questions*.json` und die im Quiz-Realms-Editor angelegten Fragen aus
+`storage/quizrealms.db` (nur lesend; andere Datenbank mit `--db`, ohne mit `--no-db`). Skills haben dieselben IDs,
+Fragetypen und Schwierigkeit bleiben erhalten, IDs lauten `qr.<Quiz-Realms-ID>`. Fragen, deren ID oder Text es schon
+gibt, werden übersprungen – ein erneuter Lauf erzeugt keine Duplikate. Der nächste Serverstart übernimmt die neuen
+Fragen in die Datenbank. Nicht übernommen werden Tags (gibt es im Skilltree nicht).
+
 ## Fragen prüfen
 
 ```
@@ -264,5 +294,8 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `tools/check-sources.js` | Herkunfts-Check Skilltree ↔ Dokument |
 | `tools/check-questions.js` | Check auf verräterische Antwortlängen |
 | `tools/export-questions.js` | Fragen und Lernressourcen aus der Datenbank zurück in die Dateien schreiben |
+| `tools/import-quizrealms.js` | Fragen aus Quiz Realms übernehmen (wiederholbar) |
+| `js/qview.js` | Anzeige und Bedienung der Fragetypen in Üben und Semesterprüfungen |
+| `server/question-row.js` | Fragen ↔ Zeilen der Tabelle `questions` (Typ, Lösung) |
 | `server/sync.js` | Abgleich der Standardfragen (Dateien → Datenbank) |
 | `tools/docx-rows.js` | Liest die Tabellenzeilen aus dem .docx (ohne externe Pakete) |

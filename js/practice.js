@@ -16,6 +16,7 @@
   const ST = window.ST;
   const { esc, pct } = ST;
   const SH = window.STShared;
+  const QV = ST.qview;
   const COUNTS = [5, 10, 20, "all"];
   const BOXES = 5;
   const BOX_CHOICES = ["open", 1, 2, 3, 4, 5];
@@ -147,7 +148,6 @@
     const res = run.results[run.i];
     const right = run.results.filter((r) => r && r.correct).length;
     const s = stats()[q.id];
-    const optClass = (oi) => !res ? "" : oi === res.answer ? "correct" : oi === res.given ? "wrong" : "dim";
     return `<div class="ex-run">
       <div class="ex-top"><b>Üben</b><span class="muted">Frage ${run.i + 1} von ${run.items.length} · ${right} richtig</span></div>
       <div class="bar"><div class="bar-fill" style="width:${pct(run.i + (res ? 1 : 0), run.items.length)}%"></div></div>
@@ -157,18 +157,20 @@
           <span class="ex-diff" title="Schwierigkeit: ${SH.LEVELS[q.d] || q.d}">${"●".repeat(q.d)}${"○".repeat(Math.max(0, 4 - q.d))}</span>
           <span class="pr-box b${res ? res.fromBox : boxOf(q)}" title="Lernblock dieser Frage">${(res ? res.fromBox : boxOf(q)) === BOXES ? "Block 5 · fertig" : `Block ${res ? res.fromBox : boxOf(q)}`}</span>
           ${s ? `<span class="muted small">bisher ${s.ok}/${s.n} richtig</span>` : `<span class="muted small">neu</span>`}
+          ${QV.typeChip(q)}
         </div>
-        <div class="ex-q">${esc(q.q)}</div>
-        <div class="ex-opts">${q.order.map((oi, k) => `<button class="ex-opt ${optClass(oi)}" data-opt="${oi}" ${res || busy ? "disabled" : ""}><kbd>${k + 1}</kbd><span>${esc(q.options[oi])}</span>${res && oi === res.answer ? `<b class="pr-mark">✓</b>` : res && oi === res.given ? `<b class="pr-mark">✗</b>` : ""}</button>`).join("")}</div>
-        ${res ? `<div class="pr-feedback ${res.correct ? "ok" : "err"}">${res.correct ? "✓ Richtig!" : `✗ Leider falsch. Richtig ist: <b>${esc(q.options[res.answer])}</b>`}
+        ${QV.textHtml(q, res ? res.given : run.cur, res)}
+        ${QV.optsHtml(q, res ? res.given : run.cur, res, { disabled: busy })}
+        ${res ? `<div class="pr-feedback ${res.correct ? "ok" : "err"}">${res.correct ? "✓ Richtig!" : `✗ Leider falsch. Richtig ist: <b>${esc(QV.solutionText(q, res.answer))}</b>`}
           <span class="pr-move">${moveText(res)}</span></div>` : ""}
       </div>
       <div class="p-actions">
         <button class="btn" data-end>Beenden</button>
         <span class="grow"></span>
+        ${!res && QV.needsConfirm(q) ? `<button class="btn primary" data-check ${QV.complete(q, run.cur) && !busy ? "" : "disabled"}>Antwort prüfen</button>` : ""}
         ${res ? `<button class="btn primary" data-next>${run.i === run.items.length - 1 ? "Auswertung" : "Weiter →"}</button>` : ""}
       </div>
-      <p class="kbd-hint">Tastatur: <kbd>1</kbd>–<kbd>${q.order.length}</kbd> antworten · <kbd>Enter</kbd> weiter · <kbd>Esc</kbd> schließen</p>
+      <p class="kbd-hint">Tastatur: <kbd>1</kbd>–<kbd>${q.order.length}</kbd> ${QV.needsConfirm(q) ? "auswählen · <kbd>Enter</kbd> prüfen / weiter" : "antworten · <kbd>Enter</kbd> weiter"} · <kbd>Esc</kbd> schließen</p>
     </div>`;
   }
 
@@ -196,7 +198,7 @@
       <p class="small">Stand dieser Auswahl: ${boxBar(boxCounts(scopePool()))}</p>
       ${wrong.length ? `<h3>Noch nicht sicher</h3><ol class="ex-review">${wrong.map(({ q, r }) => `<li class="wrong">
           <div class="qq">${esc(q.q)}</div>
-          <div class="small">✗ Deine Antwort: ${esc(q.options[r.given])}<br>✓ Richtig: <b>${esc(q.options[r.answer])}</b></div>
+          <div class="small">✗ Deine Antwort: ${esc(QV.givenText(q, r.given))}<br>✓ Richtig: <b>${esc(QV.solutionText(q, r.answer))}</b></div>
           <button class="chip linkchip" data-skill="${q.node}">${esc(ST.tree.byId[q.node].title)}</button></li>`).join("")}</ol>` : `<p class="ok">Alles richtig – stark! 🎉</p>`}
       <div class="p-actions">
         ${wrong.length ? `<button class="btn primary" data-retry>↻ Falsche wiederholen (${wrong.length})</button>` : ""}
@@ -212,6 +214,7 @@
   function begin(items) {
     if (!items.length) return;
     run = { items: SH.shuffle(items).map((q) => ({ ...q, order: SH.shuffle(q.options.map((_, i) => i)) })), results: [], i: 0 };
+    run.cur = QV.init(run.items[0]);
     view = "run";
     draw();
   }
@@ -251,7 +254,7 @@
   }
   function next() {
     if (!run.results[run.i]) return;
-    if (run.i < run.items.length - 1) { run.i++; draw(); } else { view = "done"; draw(); }
+    if (run.i < run.items.length - 1) { run.i++; run.cur = QV.init(run.items[run.i]); draw(); } else { view = "done"; draw(); }
   }
 
   // ── Ereignisse ────────────────────────────────────────
@@ -272,7 +275,8 @@
     const sel = body.querySelector("[data-k=skill]");
     if (sel) sel.addEventListener("change", () => { cfg.skill = sel.value; draw(); });
     on("[data-start]", start);
-    on("[data-opt]", (b) => answer(Number(b.dataset.opt)));
+    if (view === "run" && !run.results[run.i] && !busy) QV.wire(body, run.items[run.i], { get: () => run.cur, set: setCur });
+    on("[data-check]", () => { if (QV.complete(run.items[run.i], run.cur)) answer(run.cur); });
     on("[data-next]", next);
     on("[data-end]", () => { view = run.results.some(Boolean) ? "done" : "setup"; draw(); });
     on("[data-retry]", () => begin(run.items.filter((q, i) => run.results[i] && !run.results[i].correct)));
@@ -282,12 +286,20 @@
     on("[data-skill]", (b) => { modal.close(true); ST.panel.open(b.dataset.skill, { scroll: true }); });
   }
 
+  // Antwort-Zustand ändern: Single Choice und Lückentext antworten sofort, die anderen Typen erst mit „Antwort prüfen“
+  function setCur(a) {
+    if (busy || run.results[run.i]) return;
+    const q = run.items[run.i];
+    run.cur = a;
+    if (!QV.needsConfirm(q) && QV.complete(q, a)) answer(a); else draw();
+  }
+
   function onKey(e) {
     if (!modal || view !== "run" || e.ctrlKey || e.metaKey || e.altKey) return;
     if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     const q = run.items[run.i];
-    if (/^[1-9]$/.test(e.key) && Number(e.key) <= q.order.length) answer(q.order[Number(e.key) - 1]);
-    else if (e.key === "Enter") next();
+    if (/^[1-9]$/.test(e.key) && Number(e.key) <= q.order.length) setCur(QV.pick(q, run.cur, q.order[Number(e.key) - 1]));
+    else if (e.key === "Enter") { if (!run.results[run.i] && QV.needsConfirm(q)) { if (QV.complete(q, run.cur)) answer(run.cur); } else next(); }
     else return;
     e.preventDefault();
     e.stopPropagation();

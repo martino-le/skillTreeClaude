@@ -3,6 +3,21 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { withUsers } = require("./helpers");
+const SH = require("../js/shared.js");
+
+// Eine sicher falsche Antwort für jeden Fragetyp
+function wrongAnswer(q) {
+  const n = q.options.length;
+  const t = SH.qType(q);
+  if (t === "multiple") return q.answers.length > 1 ? q.answers.slice(1) : [(q.answers[0] + 1) % n];
+  if (t === "dragdrop") {
+    const a = [...q.answers];
+    const other = q.options.findIndex((o, i) => !a.includes(i) && o !== q.options[a[0]]);
+    if (other >= 0) a[0] = other; else a.reverse();
+    return a;
+  }
+  return (q.answer + 1) % n;
+}
 
 const SKILL = "a_lang";
 
@@ -29,9 +44,11 @@ test("der Baum für Lehrlinge enthält keine Lösungen, der für Trainer*innen s
   const lt = (await s.lehrling.get("/api/tree")).data.tree;
   const all = lt.nodes.flatMap((n) => [...n.quiz, ...n.exam]);
   assert.ok(all.length > 100);
-  assert.ok(all.every((q) => !("answer" in q) && q.id && q.options.length >= 2));
+  assert.ok(all.every((q) => !("answer" in q) && !("answers" in q) && q.id && q.options.length >= 2));
+  const dd = all.find((q) => q.type === "dragdrop");
+  assert.ok(dd && dd.gaps >= 1, "Drag & Drop: Zahl der Lücken, aber keine Lösung");
   const tt = (await s.trainer.get("/api/tree")).data.tree;
-  assert.ok(tt.nodes.flatMap((n) => [...n.quiz, ...n.exam]).every((q) => Number.isInteger(q.answer)));
+  assert.ok(tt.nodes.flatMap((n) => [...n.quiz, ...n.exam]).every((q) => SH.validQ(q)));
 });
 
 test("Semesterprüfung: Fragen ohne Lösungen, Bewertung am Server, nur einmal abgeben", async (t) => {
@@ -44,7 +61,7 @@ test("Semesterprüfung: Fragen ohne Lösungen, Bewertung am Server, nur einmal a
 
   // Lösungen aus der Datenbank (nur im Test sichtbar): 7 richtig, 3 falsch
   const stored = JSON.parse(s.app.store.get("SELECT questions FROM exam_attempts WHERE id = ?", start.data.id).questions);
-  const answers = Object.fromEntries(stored.map((q, i) => [i, i < 7 ? q.answer : (q.answer + 1) % q.options.length]));
+  const answers = Object.fromEntries(stored.map((q, i) => [i, i < 7 ? SH.solution(q) : wrongAnswer(q)]));
   const sub = await s.lehrling.post(`/api/exams/${start.data.id}/submit`, { answers });
   assert.equal(sub.status, 200);
   assert.equal(sub.data.rec.correct, 7);
@@ -108,17 +125,17 @@ test("🎯 Geübt: wird vermerkt, sobald alle Übungsfragen eines Skills richtig
   const check = (q, answer) => s.lehrling.post("/api/practice/check", { id: q.id, answer });
   // Alle bis auf die letzte richtig → noch nicht geübt
   for (const q of qs.slice(0, -1)) {
-    const r = await check(q, q.answer);
+    const r = await check(q, SH.solution(q));
     assert.equal(r.data.newlyPracticed, false);
     assert.equal(r.data.practiced, null);
   }
   const last = qs[qs.length - 1];
-  assert.equal((await check(last, (last.answer + 1) % last.options.length)).data.practiced, null, "falsch → noch nicht geübt");
-  const r = await check(last, last.answer);
+  assert.equal((await check(last, wrongAnswer(last))).data.practiced, null, "falsch → noch nicht geübt");
+  const r = await check(last, SH.solution(last));
   assert.equal(r.data.newlyPracticed, true, "jetzt alle richtig");
   assert.ok(r.data.practiced);
   // Spätere Fehler nehmen die Markierung nicht weg
-  const again = await check(qs[0], (qs[0].answer + 1) % qs[0].options.length);
+  const again = await check(qs[0], wrongAnswer(qs[0]));
   assert.equal(again.data.correct, false);
   assert.equal(again.data.practiced, r.data.practiced);
   assert.equal(again.data.newlyPracticed, false);

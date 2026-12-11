@@ -29,6 +29,8 @@ const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const { loadDefaultTree } = require("./defaults");
+const Shared = require("../js/shared.js");
+const { qCols, rowToQuestion } = require("./question-row");
 const Sync = require("./sync");
 
 const SCHEMA_VERSION = 1;
@@ -57,7 +59,8 @@ CREATE TABLE IF NOT EXISTS requirements (
 );
 CREATE TABLE IF NOT EXISTS questions (
   id TEXT PRIMARY KEY, skill_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('quiz', 'exam')),
-  pos INTEGER NOT NULL, q TEXT NOT NULL, options TEXT NOT NULL, answer INTEGER NOT NULL, d INTEGER, sid TEXT
+  pos INTEGER NOT NULL, q TEXT NOT NULL, options TEXT NOT NULL, answer INTEGER NOT NULL, d INTEGER, sid TEXT,
+  type TEXT NOT NULL DEFAULT 'single', answers TEXT
 );
 CREATE INDEX IF NOT EXISTS questions_skill ON questions (skill_id, kind, pos);
 CREATE TABLE IF NOT EXISTS checks (
@@ -124,6 +127,10 @@ function open(dataDir, { log = console.log } = {}) {
   // Ältere Datenbanken: Spalte „box“ (Lernblock) nachrüsten – zuletzt richtige Fragen starten in Block 2
   if (!db.prepare("PRAGMA table_info(practice)").all().some((c) => c.name === "box")) {
     db.exec("ALTER TABLE practice ADD COLUMN box INTEGER NOT NULL DEFAULT 1; UPDATE practice SET box = 2 WHERE last_ok = 1;");
+  }
+  // Ältere Datenbanken: Fragetypen (Multiple Choice, Lückentext, Drag & Drop) nachrüsten – bisherige Fragen bleiben Single Choice
+  if (!db.prepare("PRAGMA table_info(questions)").all().some((c) => c.name === "type")) {
+    db.exec("ALTER TABLE questions ADD COLUMN type TEXT NOT NULL DEFAULT 'single'; ALTER TABLE questions ADD COLUMN answers TEXT;");
   }
 
   // Vorbereitete Abfragen werden zwischengespeichert
@@ -192,7 +199,7 @@ function open(dataDir, { log = console.log } = {}) {
       }
       for (const kind of ["quiz", "exam"]) for (const x of n[kind] || []) {
         if (!x || typeof x.q !== "string" || !Array.isArray(x.options) || x.options.length < 2) return `Skill ${n.id}: ungültige Frage`;
-        if (!Number.isInteger(x.answer) || x.answer < 0 || x.answer >= x.options.length) return `Skill ${n.id}: Frage „${x.q}“ ohne gültige richtige Antwort`;
+        if (!Shared.validQ(x)) return `Skill ${n.id}: Frage „${x.q}“: ${Shared.questionError(x) || "ohne gültige richtige Antwort"}`;
       }
     }
     return null;
@@ -222,8 +229,9 @@ function open(dataDir, { log = console.log } = {}) {
           let qid = x.id && !usedIds.has(x.id) ? x.id : byText.get(`${id}|${kind}|${x.q}`);
           if (!qid || usedIds.has(qid)) qid = "q_" + crypto.randomBytes(6).toString("hex");
           usedIds.add(qid);
-          run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d, sid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            qid, id, kind, k, x.q, JSON.stringify(x.options), x.answer, [1, 2, 3, 4].includes(x.d) ? x.d : (kind === "exam" ? 2 : null), x.sid || null);
+          const [type, answer, answers] = qCols(x);
+          run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d, sid, type, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            qid, id, kind, k, x.q, JSON.stringify(x.options), answer, [1, 2, 3, 4].includes(x.d) ? x.d : (kind === "exam" ? 2 : null), x.sid || null, type, answers);
         });
       });
       setMeta("tree_title", d.title || "Skilltree");
@@ -288,12 +296,11 @@ function open(dataDir, { log = console.log } = {}) {
   const checkedSet = (userId) => new Set(all("SELECT req_id FROM checks WHERE user_id = ?", userId).map((r) => r.req_id));
 
   const questionById = (id) => {
-    const r = get("SELECT id, skill_id, kind, q, options, answer, d FROM questions WHERE id = ?", id);
-    return r && { id: r.id, skill: r.skill_id, kind: r.kind, q: r.q, options: J(r.options, []), answer: r.answer, d: r.d };
+    const r = get("SELECT * FROM questions WHERE id = ?", id);
+    return r && { ...rowToQuestion(r), skill: r.skill_id, kind: r.kind };
   };
   function questionsOf(skillId, kind) {
-    return all("SELECT id, q, options, answer, d FROM questions WHERE skill_id = ? AND kind = ? ORDER BY pos", skillId, kind)
-      .map((r) => ({ id: r.id, q: r.q, options: J(r.options, []), answer: r.answer, d: r.d }));
+    return all("SELECT * FROM questions WHERE skill_id = ? AND kind = ? ORDER BY pos", skillId, kind).map((r) => rowToQuestion(r));
   }
 
   // ── Eingereichte Fragen ──
@@ -430,9 +437,7 @@ function readTreeFrom(db, { withAnswers = true } = {}) {
   }
   const qs = new Map();
   for (const r of all("SELECT * FROM questions ORDER BY skill_id, kind, pos")) {
-    const item = { id: r.id, q: r.q, options: J(r.options, []) };
-    if (withAnswers) item.answer = r.answer;
-    if (r.d != null) item.d = r.d;
+    const item = rowToQuestion(r, { withAnswers });
     if (withAnswers && r.sid) item.sid = r.sid;
     const key = r.skill_id + "|" + r.kind;
     (qs.get(key) || qs.set(key, []).get(key)).push(item);
@@ -461,4 +466,4 @@ function slugFor(name) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "profil";
 }
 
-module.exports = { open, normName, slugFor, readTreeFile };
+module.exports = { open, normName, slugFor, readTreeFile, qCols, rowToQuestion };

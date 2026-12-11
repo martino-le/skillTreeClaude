@@ -34,6 +34,9 @@ for (const [kind, byNode] of Object.entries(sets)) {
   let total = 0, longest = 0, opts = 0;
   const flagged = [];
   for (const [id, qs] of Object.entries(byNode)) qs.forEach((q, i) => {
+    // Nur Fragen mit genau einer richtigen Antwort (Single Choice, Lückentext) – bei Multiple Choice
+    // und Drag & Drop verrät die Länge einer einzelnen Antwort nichts
+    if (q.type === "multiple" || q.type === "dragdrop") return;
     total++;
     opts += q.options.length;
     const len = q.options.map((o) => String(o).length);

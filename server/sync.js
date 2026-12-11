@@ -17,17 +17,28 @@
  */
 "use strict";
 const crypto = require("crypto");
+const Shared = require("../js/shared.js");
+const { qCols, rowToQuestion } = require("./question-row");
 
 const BASELINE_KEY = "defaults_baseline";
 
 function fingerprint(kind, q) {
   const options = (q.options || []).map((o) => String(o).trim());
+  const type = Shared.qType(q);
   const norm = {
     q: String(q.q || "").trim(),
     options: [...options].sort(),
     right: options[q.answer] ?? null,
     d: kind === "exam" ? (q.d || 2) : null
   };
+  // Neue Fragetypen: Typ und richtige Antworten gehören dazu (Single Choice bleibt wie bisher)
+  if (type !== "single") {
+    norm.type = type;
+    if (Shared.usesAnswers(q)) {
+      const right = (q.answers || []).map((i) => options[i] ?? null);
+      norm.right = type === "multiple" ? right.sort() : right;
+    }
+  }
   return crypto.createHash("sha1").update(JSON.stringify(norm)).digest("hex").slice(0, 16);
 }
 
@@ -36,7 +47,7 @@ function defaultQuestions(tree) {
   const out = [];
   for (const n of tree.nodes) {
     for (const kind of ["quiz", "exam"]) {
-      (n[kind] || []).forEach((q) => out.push({ id: q.id, skill: n.id, kind, q: q.q, options: q.options, answer: q.answer, d: q.d, fp: fingerprint(kind, q) }));
+      (n[kind] || []).forEach((q) => out.push({ ...q, id: q.id, skill: n.id, kind, fp: fingerprint(kind, q) }));
     }
   }
   return out;
@@ -53,8 +64,8 @@ function baselineOf(tree) {
 function plan(store, tree) {
   const defs = defaultQuestions(tree);
   const baseline = store.getMeta(BASELINE_KEY, null) || {};
-  const rows = store.all("SELECT id, skill_id, kind, q, options, answer, d FROM questions").map((r) => {
-    const q = { q: r.q, options: JSON.parse(r.options), answer: r.answer, d: r.d };
+  const rows = store.all("SELECT * FROM questions").map((r) => {
+    const q = rowToQuestion(r);
     return { ...q, id: r.id, skill: r.skill_id, kind: r.kind, fp: fingerprint(r.kind, q) };
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -122,12 +133,14 @@ function apply(store, tree) {
     const p = plan(store, tree);
     for (const a of p.added) {
       const pos = store.get("SELECT COALESCE(MAX(pos), -1) + 1 AS p FROM questions WHERE skill_id = ? AND kind = ?", a.skill, a.kind).p;
-      store.run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        a.id, a.skill, a.kind, pos, a.def.q, JSON.stringify(a.def.options), a.def.answer, a.kind === "exam" ? (a.def.d || 2) : null);
+      const [type, answer, answers] = qCols(a.def);
+      store.run("INSERT INTO questions (id, skill_id, kind, pos, q, options, answer, d, type, answers) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        a.id, a.skill, a.kind, pos, a.def.q, JSON.stringify(a.def.options), answer, a.kind === "exam" ? (a.def.d || 2) : null, type, answers);
     }
     for (const u of p.updated) {
-      store.run("UPDATE questions SET q = ?, options = ?, answer = ?, d = ? WHERE id = ?",
-        u.def.q, JSON.stringify(u.def.options), u.def.answer, u.kind === "exam" ? (u.def.d || 2) : null, u.id);
+      const [type, answer, answers] = qCols(u.def);
+      store.run("UPDATE questions SET q = ?, options = ?, answer = ?, d = ?, type = ?, answers = ? WHERE id = ?",
+        u.def.q, JSON.stringify(u.def.options), answer, u.kind === "exam" ? (u.def.d || 2) : null, type, answers, u.id);
     }
     for (const r of p.removed) store.run("DELETE FROM questions WHERE id = ?", r.id);
     store.setMeta(BASELINE_KEY, p.baseline);

@@ -26,7 +26,7 @@ test("Notenschlüssel (österreichische Skala)", () => {
 test("Fragenpool: Zählen ohne Lösungen ergibt dasselbe wie mit", () => {
   const tree = loadDefaultTree();
   const model = SH.buildModel(tree);
-  const noAnswers = SH.buildModel({ ...tree, nodes: tree.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ answer, ...q }) => q), exam: n.exam.map(({ answer, ...q }) => q) })) });
+  const noAnswers = SH.buildModel({ ...tree, nodes: tree.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ answer, answers, ...q }) => q), exam: n.exam.map(({ answer, answers, ...q }) => q) })) });
   for (const sem of SH.semesters(model)) {
     const semNA = SH.semesters(noAnswers).find((x) => x.key === sem.key);
     assert.deepEqual(SH.examCounts(noAnswers, semNA, { requireAnswer: false }), SH.examCounts(model, sem), sem.key);
@@ -56,7 +56,10 @@ test("Standardfragen: vier Antworten, gültige Lösung, stabile IDs", () => {
   const tree = loadDefaultTree();
   const ids = new Set();
   for (const n of tree.nodes) for (const q of [...n.quiz, ...n.exam]) {
-    assert.equal(q.options.length, 4, `${n.id}: ${q.q}`);
+    // Single Choice und Lückentext: vier Antworten; Multiple Choice und Drag & Drop: 2–6 Optionen
+    if (SH.usesAnswers(q)) assert.ok(q.options.length >= 2 && q.options.length <= 6, `${n.id}: ${q.q}`);
+    else assert.equal(q.options.length, 4, `${n.id}: ${q.q}`);
+    assert.equal(SH.questionError(q), null, q.q);
     assert.ok(SH.validQ(q), q.q);
     assert.ok(!ids.has(q.id), "doppelte ID " + q.id);
     ids.add(q.id);

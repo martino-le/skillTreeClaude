@@ -164,7 +164,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
   }
 
   // ── Modell des aktuellen Baums (für Prüfungen) ─────────
-  const sanitizeTree = (t) => ({ ...t, nodes: t.nodes.map((n) => ({ ...n, quiz: n.quiz.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })), exam: n.exam.map(({ id, q, options, d }) => ({ id, q, options, ...(d ? { d } : {}) })) })) });
+  // Für Lehrlinge: Fragen ohne Lösung (Typ und Zahl der Lücken bleiben, damit der Browser sie anzeigen kann)
+  const publicQ = (x) => Shared.cleanQ(x, { withAnswer: false });
+  const sanitizeTree = (t) => ({ ...t, nodes: t.nodes.map((n) => ({ ...n, quiz: n.quiz.map(publicQ), exam: n.exam.map(publicQ) })) });
 
   // ── Routen ─────────────────────────────────────────────
   async function api(req, res, p) {
@@ -475,9 +477,9 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     need(id && id.length <= 80, 400, "Frage fehlt");
     const q = store.questionById(id);
     need(q, 404, "Diese Frage gibt es nicht (mehr)");
-    const answer = Number(b.answer);
-    need(Number.isInteger(answer) && answer >= 0 && answer < q.options.length, 400, "Ungültige Antwort");
-    const correct = answer === q.answer;
+    const given = Shared.sanitizeAnswer(q, b.answer);
+    need(given != null, 400, "Ungültige Antwort");
+    const correct = Shared.isCorrect(q, given);
     const t = now();
     const prev = store.get("SELECT box FROM practice WHERE user_id = ? AND question_id = ?", user.id, id);
     const fromBox = prev ? prev.box : 1;
@@ -501,7 +503,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       }
     }
     return {
-      correct, answer: q.answer, stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at, box: s.box },
+      correct, answer: Shared.solution(q), stats: { n: s.n, ok: s.ok, lastOk: !!s.last_ok, at: s.last_at, box: s.box },
       fromBox, box: s.box, finished: s.box === BOXES && fromBox < BOXES,
       skill: q.skill, practiced: practiced ? practiced.practiced_at : null, newlyPracticed
     };
@@ -517,7 +519,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     const pool = Shared.examPool(model, semester, level);
     const count = b.count === "all" ? pool.length : Math.max(1, Math.min(Number(b.count) || 10, pool.length, 100));
     need(pool.length, 400, "Für diese Auswahl gibt es keine Fragen");
-    const questions = Shared.pickQuestions(pool, count).map((q) => ({ q: q.q, options: q.options, answer: q.answer, d: q.d, node: q.node, kind: q.kind }));
+    const questions = Shared.pickQuestions(pool, count).map((q) => ({ ...Shared.cleanQ(q), d: q.d, node: q.node, kind: q.kind }));
     const id = "x" + Date.now().toString(36) + crypto.randomBytes(4).toString("hex");
     store.tx(() => {
       // Alte, nie abgegebene Prüfungen aufräumen
@@ -525,7 +527,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
       store.run("INSERT INTO exam_attempts (id, user_id, year, sem, level, gen, status, questions, started_at) VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)",
         id, user.id, year, sem, level, 0, JSON.stringify(questions), now());
     });
-    return { id, year, sem, level, questions: questions.map(({ answer, ...q }) => q) };
+    return { id, year, sem, level, questions: questions.map(({ answer, answers, ...q }) => q) };
   }
 
   function submitExam(user, id, b) {
@@ -536,8 +538,8 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     const questions = JSON.parse(row.questions);
     const raw = b.answers && typeof b.answers === "object" ? b.answers : {};
     const answers = {};
-    questions.forEach((q, i) => { const a = raw[i]; if (Number.isInteger(a) && a >= 0 && a < q.options.length) answers[i] = a; });
-    const correct = questions.filter((q, i) => answers[i] === q.answer).length;
+    questions.forEach((q, i) => { const a = Shared.sanitizeAnswer(q, raw[i]); if (a != null) answers[i] = a; });
+    const correct = questions.filter((q, i) => answers[i] != null && Shared.isCorrect(q, answers[i])).length;
     const total = questions.length;
     const p = Shared.pct(correct, total);
     const g = Shared.gradeOf(p).g;
@@ -549,7 +551,7 @@ function createApp({ dataDir, log = console.log, trainerPinEnv = process.env.TRA
     });
     return {
       rec: { id, year: row.year, sem: row.sem, level: row.level, gen: !!row.gen, correct, total, pct: p, grade: g, at: t },
-      review: questions.map((q, i) => ({ answer: q.answer, given: answers[i] ?? null }))
+      review: questions.map((q, i) => ({ answer: Shared.solution(q), given: answers[i] ?? null }))
     };
   }
 

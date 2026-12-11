@@ -11,6 +11,7 @@
   const { esc, pct, fmtDate, fmtDateTime } = ST;
 
   const SH = window.STShared;
+  const QV = ST.qview;
   const LEVELS = SH.LEVELS;
   const LEVEL_HINT = {
     1: "Grundbegriffe und Zuordnungen",
@@ -121,18 +122,19 @@
     const q = run.questions[run.i];
     const t = ST.tree.trackById[ST.tree.byId[q.node].track];
     const last = run.i === run.questions.length - 1;
-    const answered = Object.keys(run.answers).length;
+    const answered = run.questions.filter((x, k) => QV.complete(x, run.answers[k])).length;
     return `<div class="ex-run">
       <div class="ex-top"><b>${semLabel(run.year, run.sem)}</b><span class="muted">${LEVELS[run.level]} · Frage ${run.i + 1} von ${run.questions.length} · ${answered} beantwortet</span></div>
       <div class="bar"><div class="bar-fill" style="width:${pct(run.i + 1, run.questions.length)}%"></div></div>
-      <div class="ex-dots">${run.questions.map((_, k) => `<button class="ex-dot ${k === run.i ? "cur" : ""} ${run.answers[k] != null ? "ans" : ""}" data-goto="${k}" title="Frage ${k + 1}">${k + 1}</button>`).join("")}</div>
+      <div class="ex-dots">${run.questions.map((_, k) => `<button class="ex-dot ${k === run.i ? "cur" : ""} ${QV.complete(run.questions[k], run.answers[k]) ? "ans" : QV.started(run.questions[k], run.answers[k]) ? "part" : ""}" data-goto="${k}" title="Frage ${k + 1}">${k + 1}</button>`).join("")}</div>
       <div class="ex-card" tabindex="-1">
         <div class="ex-meta">
           <span class="chip" style="border-color:${t.color};color:${t.color}">${esc(t.name)}</span>
           <span class="ex-diff" title="Schwierigkeit: ${LEVELS[q.d] || q.d}">${"●".repeat(q.d)}${"○".repeat(Math.max(0, 4 - q.d))}</span>
+          ${QV.typeChip(q)}
         </div>
-        <div class="ex-q">${esc(q.q)}</div>
-        <div class="ex-opts">${q.order.map((oi, k) => `<button class="ex-opt ${run.answers[run.i] === oi ? "sel" : ""}" data-opt="${oi}"><kbd>${k + 1}</kbd><span>${esc(q.options[oi])}</span></button>`).join("")}</div>
+        ${QV.textHtml(q, run.answers[run.i], null)}
+        ${QV.optsHtml(q, run.answers[run.i], null)}
       </div>
       <div class="p-actions">
         <button class="btn" data-prev ${run.i === 0 ? "disabled" : ""}>← Zurück</button>
@@ -166,13 +168,16 @@
   let submitting = false;
   async function submit() {
     if (submitting) return;
-    const open = run.questions.length - Object.keys(run.answers).length;
+    const open = run.questions.filter((q, k) => !QV.complete(q, run.answers[k])).length;
     if (open && !confirm(`${open} Frage${open === 1 ? " ist" : "n sind"} noch unbeantwortet. Trotzdem abgeben?`)) return;
     submitting = true;
     try {
-      const r = await ST.store.submitExam(run.id, run.answers);
+      // Nur vollständige Antworten schicken (halb gefüllte Lücken zählen als nicht beantwortet)
+      const sent = Object.fromEntries(run.questions.map((q, k) => [k, run.answers[k]]).filter(([k, a]) => QV.complete(run.questions[k], a)));
+      const r = await ST.store.submitExam(run.id, sent);
       // Lösungen kommen erst mit der Auswertung vom Server
-      r.review.forEach((x, i) => { run.questions[i].answer = x.answer; });
+      r.review.forEach((x, i) => { run.questions[i] = { ...QV.withSolution(run.questions[i], x.answer), sol: x.answer }; });
+      run.answers = sent;
       last = { rec: r.rec, run };
       view = "result";
       const before = ST.derive();
@@ -192,7 +197,7 @@
     r.questions.forEach((q, i) => {
       const e = perNode.get(q.node) || { ok: 0, n: 0 };
       e.n++;
-      if (r.answers[i] === q.answer) e.ok++;
+      if (QV.correct(q, { answer: q.sol, given: r.answers[i] })) e.ok++;
       perNode.set(q.node, e);
     });
     const weak = [...perNode].filter(([, e]) => e.ok < e.n).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
@@ -207,10 +212,10 @@
       ${strong.length ? `<h3>Sicher</h3><div class="links">${strong.map(([id, e]) => `<button class="link done" data-skill="${id}"><span class="dot"></span>${esc(T.byId[id].title)} <span class="muted">${e.ok}/${e.n}</span></button>`).join("")}</div>` : ""}
       <h3>Auswertung</h3>
       <ol class="ex-review">${r.questions.map((q, i) => {
-        const a = r.answers[i], ok = a === q.answer;
+        const a = r.answers[i], ok = QV.correct(q, { answer: q.sol, given: a });
         return `<li class="${ok ? "right" : "wrong"}">
           <div class="qq">${esc(q.q)}</div>
-          <div class="small">${ok ? `✓ ${esc(q.options[q.answer])}` : `${a == null ? "✗ nicht beantwortet" : `✗ Deine Antwort: ${esc(q.options[a])}`}<br>✓ Richtig: <b>${esc(q.options[q.answer])}</b>`}</div>
+          <div class="small">${ok ? `✓ ${esc(QV.solutionText(q, q.sol))}` : `${a == null ? "✗ nicht beantwortet" : `✗ Deine Antwort: ${esc(QV.givenText(q, a))}`}<br>✓ Richtig: <b>${esc(QV.solutionText(q, q.sol))}</b>`}</div>
           <button class="chip linkchip" data-skill="${q.node}">${esc(T.byId[q.node].title)}</button>
         </li>`;
       }).join("")}</ol>
@@ -233,7 +238,7 @@
     if (ci) ci.addEventListener("change", () => { const v = Math.max(1, Number(ci.value) || 1); cfg.count = v; saveCfg(); draw(); });
     on("[data-start]", start);
     on("[data-practicesem]", () => { modal.close(true); ST.practice.open({ scope: "sem", sem: cfg.key }); });
-    on("[data-opt]", (b) => { run.answers[run.i] = Number(b.dataset.opt); draw(); });
+    if (view === "run") QV.wire(body, run.questions[run.i], { get: () => run.answers[run.i], set: (a) => { run.answers[run.i] = a; draw(); } });
     on("[data-goto]", (b) => { run.i = Number(b.dataset.goto); draw(); });
     on("[data-prev]", () => { run.i = Math.max(0, run.i - 1); draw(); });
     on("[data-next]", () => { run.i = Math.min(run.questions.length - 1, run.i + 1); draw(); });
@@ -249,7 +254,7 @@
     if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
     const q = run.questions[run.i];
     if (/^[1-9]$/.test(e.key) && Number(e.key) <= q.order.length) {
-      run.answers[run.i] = q.order[Number(e.key) - 1];
+      run.answers[run.i] = QV.pick(q, run.answers[run.i], q.order[Number(e.key) - 1]);
       draw();
     } else if (e.key === "Enter") {
       if (run.i === run.questions.length - 1) submit(); else { run.i++; draw(); }

@@ -24,26 +24,52 @@
   }
 
   // ── Serialisierung Quiz / Ressourcen ──────────────────
-  // Optionales Präfix [1]/[2]/[3] vor der Frage = Schwierigkeit (für Prüfungsfragen)
-  const quizToText = (quiz) => (quiz || []).map((q) => [(q.d ? `[${q.d}] ` : "") + q.q, ...q.options.map((o, i) => (i === q.answer ? "* " : "- ") + o)].join("\n")).join("\n\n");
-  function textToQuiz(text, label = "Frage") {
+  // Optionales Präfix [1]/[2]/[3]/[4] vor der Frage = Schwierigkeit (für Prüfungsfragen)
+  // Fragetypen (Modell aus Quiz Realms):
+  //   * richtig / - falsch                       → Single Choice (genau ein *)
+  //   mehrere *                                  → Multiple Choice
+  //   Lücke @_ im Fragetext und genau ein *      → Lückentext (Auswahl für die Lücke)
+  //   = Begriff je Lücke @_ (der Reihe nach), - Ablenker → Drag & Drop
+  // Die feste ID (id) einer Frage bleibt erhalten, solange der Fragetext gleich bleibt.
+  const SH = window.STShared;
+  function quizToText(quiz) {
+    return (quiz || []).map((q) => {
+      const head = (q.d ? `[${q.d}] ` : "") + q.q;
+      if (SH.qType(q) === "dragdrop") {
+        const used = new Set(q.answers);
+        return [head, ...q.answers.map((i) => "= " + q.options[i]), ...q.options.filter((_, i) => !used.has(i)).map((o) => "- " + o)].join("\n");
+      }
+      const right = (i) => (SH.usesAnswers(q) ? q.answers.includes(i) : i === q.answer);
+      return [head, ...q.options.map((o, i) => (right(i) ? "* " : "- ") + o)].join("\n");
+    }).join("\n\n");
+  }
+  function textToQuiz(text, label = "Frage", prev = []) {
     const out = [], errs = [];
+    const idByText = new Map((prev || []).filter((x) => x.id).map((x) => [x.q, x.id]));
     text.split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).forEach((block, bi) => {
       const lines = block.split("\n").map((l) => l.trim()).filter(Boolean);
       let q = lines.shift();
       let d;
       const dm = q.match(/^\[([1234])\]\s*/);
       if (dm) { d = Number(dm[1]); q = q.slice(dm[0].length); }
-      const options = [];
-      let answer = -1;
+      const options = [], right = [], blanks = [], wrong = [];
       for (const l of lines) {
-        if (/^\*/.test(l)) { if (answer >= 0) errs.push(`Frage ${bi + 1}: mehr als eine richtige Antwort (*)`); answer = options.length; options.push(l.replace(/^\*\s*/, "")); }
-        else if (/^-/.test(l)) options.push(l.replace(/^-\s*/, ""));
-        else errs.push(`Frage ${bi + 1}: Zeile „${l}“ muss mit * (richtig) oder - (falsch) beginnen`);
+        if (/^\*/.test(l)) { right.push(options.length); options.push(l.replace(/^\*\s*/, "")); }
+        else if (/^=/.test(l)) blanks.push(l.replace(/^=\s*/, ""));
+        else if (/^-/.test(l)) { const o = l.replace(/^-\s*/, ""); options.push(o); wrong.push(o); }
+        else errs.push(`${label} ${bi + 1}: Zeile „${l}“ muss mit * (richtig), = (Begriff für eine Lücke) oder - (falsch) beginnen`);
       }
-      if (options.length < 2) errs.push(`${label} ${bi + 1}: mindestens 2 Antworten nötig`);
-      if (answer < 0) errs.push(`${label} ${bi + 1}: keine richtige Antwort (*) markiert`);
-      out.push(d ? { d, q, options, answer } : { q, options, answer });
+      let item;
+      if (blanks.length) {
+        if (right.length) errs.push(`${label} ${bi + 1}: * und = nicht mischen (= für Drag & Drop, * für Auswahlfragen)`);
+        item = SH.dragdropFrom(q, blanks, wrong);
+      } else if (right.length > 1) item = { type: "multiple", q, options, answers: right };
+      else item = { ...(SH.countGaps(q) === 1 ? { type: "dropdown" } : {}), q, options, answer: right.length ? right[0] : -1 };
+      if (!blanks.length && !right.length) errs.push(`${label} ${bi + 1}: keine richtige Antwort (*) markiert`);
+      else { const e = SH.questionError(item); if (e) errs.push(`${label} ${bi + 1}: ${e}`); }
+      if (d) item.d = d;
+      if (idByText.has(q)) item.id = idByText.get(q);
+      out.push(item);
     });
     return { quiz: out, errs };
   }
@@ -134,6 +160,9 @@
 
         <h3>Prüfungsfragen <span class="muted">(Semesterprüfungen)</span></h3>
         <textarea data-f="examText" rows="7" class="mono" placeholder="[2] Frage?&#10;* richtige Antwort&#10;- falsche Antwort&#10;- falsche Antwort">${esc(draft.examText)}</textarea>
+        <p class="muted small">Fragetypen: mehrere <code>*</code> = Multiple Choice ·
+          Lücke <code>@_</code> im Fragetext und ein <code>*</code> = Lückentext ·
+          Lücken <code>@_</code> mit <code>= Begriff</code> je Lücke (der Reihe nach) und <code>-</code> Ablenkern = Drag &amp; Drop.</p>
         <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer, <code>[4]</code> sehr schwer (ohne Angabe: mittel).</p>
 
         <div class="p-actions sticky-actions">
@@ -211,8 +240,8 @@
       const dn = T.byId[dep];
       if (dn.year < d.year) errors.push(`„${dn.title}“ (${dn.year}. Lj) baut auf diesem Skill auf – Lehrjahr darf nicht später sein`);
     }
-    const qz = textToQuiz(d.quizText || "", "Leichte Prüfungsfrage");
-    const ex = textToQuiz(d.examText || "", "Prüfungsfrage");
+    const qz = textToQuiz(d.quizText || "", "Leichte Prüfungsfrage", T.byId[id].quiz);
+    const ex = textToQuiz(d.examText || "", "Prüfungsfrage", T.byId[id].exam);
     const rs = textToRes(d.resText || "");
     errors.push(...qz.errs, ...ex.errs, ...rs.errs);
     if (errors.length) { ST.panel.render(); $("#panelBody").scrollTop = 0; return; }

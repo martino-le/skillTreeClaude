@@ -568,6 +568,35 @@ table.dash tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
 .pr-mark { margin-left: auto; padding-left: 8px; }
 .ex-opt.correct .pr-mark { color: var(--ok); }
 .ex-opt.wrong .pr-mark { color: var(--danger); }
+.ex-opt.missed { border-style: dashed; }
+/* Fragetypen: Multiple Choice, Lückentext, Drag & Drop (js/qview.js) */
+.ex-dot.part { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-style: dashed; }
+.qv-type { font-size: 11px; }
+.qv-hint { margin: -6px 0 8px; }
+.qv-box { flex: none; font-size: 16px; line-height: 1; }
+.qv-gap {
+  display: inline-flex; align-items: baseline; gap: 2px; min-width: 70px; justify-content: center;
+  margin: 0 3px; padding: 1px 8px; border: 1px dashed var(--muted); border-radius: 6px;
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 600; vertical-align: baseline;
+}
+.qv-gap sup { font-size: 10px; color: var(--muted); margin-right: 3px; }
+button.qv-gap { cursor: pointer; }
+button.qv-gap:disabled { cursor: default; }
+.qv-gap.filled { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.qv-gap.over { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent); }
+.qv-gap.ok { border-style: solid; border-color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, var(--surface)); }
+.qv-gap.bad { border-style: solid; border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--surface)); }
+.qv-sol { color: var(--ok); font-weight: 600; }
+.qv-terms { display: flex; flex-wrap: wrap; gap: 8px; }
+.qv-term {
+  display: inline-flex; gap: 8px; align-items: center; cursor: grab; font-size: 14px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px;
+}
+.qv-term:hover { border-color: var(--muted); }
+.qv-term.used { opacity: .45; border-style: dashed; }
+.qv-term:disabled { cursor: default; }
+.qv-term.sol { border-color: var(--ok); }
+.qv-term.dim { opacity: .5; }
 .pr-feedback { margin-top: 12px; padding: 8px 10px; border-radius: 8px; font-size: 14px; }
 .pr-feedback.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); }
 .pr-feedback.err { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
