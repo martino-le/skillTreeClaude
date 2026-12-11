@@ -5,6 +5,9 @@
  *   node tools/check-sources.js            Prüfen (Exit-Code 1 bei Fehlern)
  *   node tools/check-sources.js --write    Zusätzlich lehrstoff.js neu erzeugen
  *                                          (Originaltexte für die Anzeige in der App)
+ *   node tools/check-sources.js --no-pdf   Lehrplantexte nicht gegen die PDFs prüfen (z. B. in der CI unter
+ *                                          Windows: das dort vorinstallierte pdftotext liest manche PDF-Passagen
+ *                                          anders als poppler, der wörtliche Vergleich schlägt dann fälschlich fehl)
  *
  * Jede Anforderung braucht „src“ (Zeile im .docx) und/oder „lp“ (ID im Lehrplan-Katalog lehrplan.js).
  *
@@ -75,6 +78,7 @@ for (const it of LP.items) {
 }
 // Wörtlich im PDF? (braucht pdftotext; sonst nur Hinweis)
 (function checkPdfs() {
+  if (process.argv.includes("--no-pdf")) { infos.push("Lehrplantexte wurden nicht gegen die PDFs geprüft (--no-pdf)"); return; }
   const norm = (s) => String(s).toLowerCase().normalize("NFC").replace(/[^a-zäöüß0-9]/g, "");
   const noise = /www\.ris\.bka\.gv\.at|^\s*\d+ von \d+\s*$|Seite \d+ von \d+|gültig ab SJ|GZ\. 301|Ausbildungsdokumentation - Applikationsentwicklung|^\s*\d+\s*$|^\s*\d\.\d+\s*$/;
   const texts = {};
