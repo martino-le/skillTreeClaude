@@ -370,8 +370,7 @@ window.SKILL_EXTRAS = {
       { q: "Was ist das wichtigste Ziel guter UX?", options: ["Benutzer*innen erreichen ihr Ziel einfach und ohne Frust", "Möglichst viele Funktionen sind auf einen Blick sichtbar", "Die Oberfläche folgt den neuesten Designtrends", "Jede Aktion wird durch eine Animation hervorgehoben"], answer: 0 }
     ],
     b_expert: [
-      { q: "Wann wird ein Trigger ausgeführt?", options: ["Automatisch bei Ereignissen wie INSERT, UPDATE oder DELETE", "Nur wenn er ausdrücklich per EXEC-Befehl aufgerufen wird", "Einmal täglich zu einer fest eingestellten Uhrzeit", "Bei jedem SELECT auf die betroffene Tabelle"], answer: 0 },
-      { q: "Was ist eine Stored Procedure?", options: ["In der Datenbank gespeicherter, aufrufbarer SQL-Code", "Eine gespeicherte Abfrage, die wie eine Tabelle gelesen wird", "Eine automatische Sicherung der gesamten Datenbank", "Eine Regel, die ungültige Werte in Spalten verhindert"], answer: 0 }
+      { q: "Wann wird ein Trigger ausgeführt?", options: ["Automatisch bei Ereignissen wie INSERT, UPDATE oder DELETE", "Nur wenn er ausdrücklich per EXEC-Befehl aufgerufen wird", "Einmal täglich zu einer fest eingestellten Uhrzeit", "Bei jedem SELECT auf die betroffene Tabelle"], answer: 0 }
     ],
     b_perf: [
       { q: "Was beschleunigt Suchabfragen auf großen Tabellen typischerweise?", options: ["Ein passender Index auf die gefilterten Spalten", "Ein zusätzlicher Fremdschlüssel auf jeder Spalte", "SELECT * statt einzelner Spaltennamen", "Möglichst viele Spalten in einer Tabelle"], answer: 0 },
