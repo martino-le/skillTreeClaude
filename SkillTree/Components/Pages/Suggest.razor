@@ -1,0 +1,83 @@
+@page "/neu/frage-einreichen"
+@rendermode Modes.Server
+@* Eigene Frage einreichen (wie openForm in js/suggest.js). Die Ausbilder*in prüft sie unter /neu/einreichungen. *@
+@inject Session Session
+@inject NavigationManager Nav
+
+<PageTitle>Frage einreichen · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="✍️ Frage einreichen"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null)
+{
+  <AuthCard><p class="muted small">Lade …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page bz-quiz">
+    <div class="bz-card">
+      <header class="bz-quiz-head"><h2>✍️ Eigene Frage einreichen</h2><a class="btn" href="@Back">← Zurück</a></header>
+      @if (sent != null)
+      {
+        <p class="ok">Danke! Deine Frage zu „@tree.ById[sent].Title“ liegt jetzt bei der Ausbilder*in.</p>
+        <div class="p-actions">
+          <button class="btn primary" @onclick="New">＋ Noch eine Frage</button>
+          <a class="btn" href="/neu?skill=@Uri.EscapeDataString(sent)">Zum Skill</a>
+        </div>
+      }
+      else
+      {
+        <p class="muted small">Deine Ausbilder*in sieht sich die Frage an. Passt sie, wird sie freigegeben und steht dann allen in der Semesterprüfung dieses Skills zur Verfügung.</p>
+        <SuggestionFields Draft="draft" Tree="tree" WithNode="true" WithComment="true" />
+        <div class="p-actions"><button class="btn primary" disabled="@busy" @onclick="Send">Frage einreichen</button><a class="btn" href="@Back">Abbrechen</a></div>
+      }
+    </div>
+  </main>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "skill")] public string? QSkill { get; set; }
+
+    TreeModel? tree;
+    List<ProfileInfo> profiles = [];
+    SuggestionDraft draft = new();
+    string? error, sent;
+    bool busy;
+    string Back => "/neu" + (QSkill != null ? "?skill=" + Uri.EscapeDataString(QSkill) : "");
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        try
+        {
+            tree = TreeModel.From((JsonObject)Session.Call("GET", "/api/tree")!["tree"]!);
+            if (Session.IsTrainer) profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            New();
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+
+    void New()
+    {
+        sent = null;
+        draft = new SuggestionDraft { NodeId = QSkill != null && tree!.ById.ContainsKey(QSkill) ? QSkill : tree!.Nodes[0].Id };
+    }
+
+    void Send()
+    {
+        draft.Error = draft.Validate(tree!);
+        if (draft.Error != null) return;
+        busy = true;
+        try
+        {
+            Session.Call("POST", "/api/suggestions", draft.ToJson(withComment: true));
+            sent = draft.NodeId;
+        }
+        catch (ApiError e) { draft.Error = "Einreichen fehlgeschlagen: " + e.Message; }
+        finally { busy = false; }
+    }
+}

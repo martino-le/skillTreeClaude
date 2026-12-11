@@ -29,7 +29,7 @@ JSON-Daten aus der Zeit vor SQLite (`data/profiles`, `accounts.json` …); der .
 | 2b | Filter, Listenansicht, Notizen, Kontenverwaltung, Export/Zurücksetzen in Blazor | ✅ |
 | 2c | Minimap, Tastenkürzel, Rückgängig, Erfolge/Aktivität, Quelltexte, Import, Namen ändern | ✅ |
 | 3 | Üben, Prüfungen, Fragetypen | ✅ |
-| 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | offen |
+| 4 | Editor, Fragen einreichen, Berichte, Trainer-Ansicht | ✅ |
 | 5 | Tests (xUnit) und Werkzeuge nach C#, Node-Code entfernen | offen |
 
 Der .NET-Server verhält sich wie `server/app.js`: gleiche Routen, Statuscodes, Meldungen und JSON-Ausgabe
@@ -49,13 +49,16 @@ ausgewertet.
 | `/neu/konten` | Konten verwalten (nur Trainer*innen): anlegen, umbenennen, Rolle, Passwort zurücksetzen, löschen |
 | `/neu/ueben` | Üben mit Lernblöcken 1–5 (`?skill=…` bzw. `?sem=1-2` wählt die Auswahl vor) |
 | `/neu/pruefung` | Semesterprüfungen mit Note und Auswertung (`?sem=1-2` wählt das Semester vor) |
+| `/neu/nachweis` | Ausbildungsnachweis zum Drucken/als PDF (`?profil=<id>` für Trainer*innen, `&download=1` als HTML-Datei) |
+| `/neu/frage-einreichen` | Eigene Prüfungsfrage einreichen (`?skill=…` wählt den Skill vor) |
+| `/neu/einreichungen` | Eingereichte Fragen prüfen, bearbeiten, freigeben oder ablehnen (nur Trainer*innen; `?skill=…&status=pending\|accepted\|rejected\|all`) |
+| `/neu/editor` | Skilltree bearbeiten (nur Trainer*innen; `?skill=…`): Skills, Voraussetzungen, Anforderungen, Ressourcen, Fragen, Bereiche, Export/Import, Standardfragen abgleichen |
 
 Beide Oberflächen laufen nebeneinander und nutzen **dasselbe Sitzungs-Cookie** `st_session` – wer sich auf einer
 anmeldet, ist auf der anderen angemeldet. Die Blazor-Seiten rufen die `/api`-Routen im Prozess auf
 (`ApiHandler.HandleAs`, kein HTTP): gleiche Rechteprüfung, Lehrlinge bekommen den Baum ohne Lösungen. Anmelden,
 Registrieren und Passwort ändern sind statisch gerenderte Formulare, weil dabei das Cookie per HTTP-Antwort
-gesetzt wird. Was es in Blazor noch nicht gibt, öffnet das Menü `⋯` in der bisherigen Oberfläche
-(`/?open=practice|exam|report|overview|suggest|review|editor&profile=<id>`); umgekehrt führt dort
+gesetzt wird. Das Menü `⋯` führt unter „Bisherige Oberfläche“ weiterhin zur alten Oberfläche; umgekehrt führt dort
 „✨ Neue Oberfläche (Vorschau)“ nach `/neu`.
 
 Filter und Ansicht (Baum/Liste) werden wie bisher pro Gerät gespeichert (`st-filters`, `st-view`) und gelten in beiden Oberflächen.
@@ -68,6 +71,12 @@ dem gespeicherten Fortschritt berechnet (`SkillTree/Web/Game.cs`).
 Üben und Semesterprüfungen laufen ebenfalls in Blazor, mit allen vier Fragetypen (Single Choice, Multiple Choice,
 Lückentext, Drag & Drop; `SkillTree/Components/Shared/QuestionView.razor`). Prüfen und Bewerten macht wie bisher der Server
 über `/api/practice/check` und `/api/exams` – die Seiten bekommen die Lösung erst nach der Antwort bzw. der Abgabe.
+
+Seit Schritt 4 gibt es alle Funktionen auch in Blazor: den Ausbildungsnachweis (`SkillTree/Web/Report.cs`, eine eigenständige
+HTML-Seite unter `/neu/nachweis`, Rechte wie `/api/profiles/:id`), eingereichte Fragen (Lehrlinge reichen in der Seitenleiste ein,
+sehen ihre Einreichungen und bekommen Bescheid, wenn entschieden wurde; Trainer*innen prüfen unter `/neu/einreichungen`) und den
+Editor. Der Editor speichert wie bisher den ganzen Baum über `PUT /api/tree`; unveränderte Fragen behalten ihre ID und die Herkunft
+(`sid`) einer freigegebenen Einreichung.
 Die Auswahl wird pro Gerät gemerkt (`st-practice-cfg`, `st-exam-cfg`, wie in der bisherigen Oberfläche).
 
 Die App braucht den Server: Dort liegen Anmeldung, Daten und die Lösungen der Fragen. `index.html` direkt
@@ -348,8 +357,8 @@ Jede Frage hat vier Antworten; die falschen sollen plausibel und ähnlich ausfü
 | `js/dashboard.js` | Trainer-Übersicht |
 | `js/main.js` | Start, Kopfzeile, Menüs, Tastatur |
 | `SkillTree/` | ASP.NET-Core-Server (C#): `Program.cs` Start und statische Dateien, `Api/` Routen, `Data/` SQLite, `Domain/` Fragetypen, Abgleich, Standardbaum, `Infrastructure/` JSON wie JavaScript, scrypt |
-| `SkillTree/Components/` | Blazor-Seiten unter `/neu`: `Pages/Login.razor` (Anmeldung), `Pages/TreePage.razor` (Skilltree, Liste, Filter), `Pages/Dashboard.razor` (Trainer-Übersicht), `Pages/Accounts.razor` (Konten), `Pages/Account.razor` (Passwort), `Shared/` Kopfzeile, Seitenleiste mit Notizen |
-| `SkillTree/Web/` | `SessionAuth.cs` Sitzungs-Cookie → angemeldeter Benutzer, API-Aufrufe im Prozess; `TreeModel.cs` Baum, Fortschritt, XP/Rang und Layout in C#; `Filters.cs` Filter nach Semester, Lernort, Ausbilder*in |
+| `SkillTree/Components/` | Blazor-Seiten unter `/neu`: `Pages/Login.razor` (Anmeldung), `Pages/TreePage.razor` (Skilltree, Liste, Filter), `Pages/Dashboard.razor` (Trainer-Übersicht), `Pages/Accounts.razor` (Konten), `Pages/Account.razor` (Passwort), `Pages/Practice.razor`/`Exam.razor` (Üben, Prüfungen), `Pages/Suggest.razor`/`Review.razor` (Fragen einreichen/prüfen), `Pages/Editor.razor` (Editor), `Shared/` Kopfzeile, Seitenleiste mit Notizen, Fragen |
+| `SkillTree/Web/` | `SessionAuth.cs` Sitzungs-Cookie → angemeldeter Benutzer, API-Aufrufe im Prozess; `TreeModel.cs` Baum, Fortschritt, XP/Rang und Layout in C#; `Filters.cs` Filter nach Semester, Lernort, Ausbilder*in; `Quiz.cs` Fragen; `Report.cs` Ausbildungsnachweis; `Suggestions.cs` eingereichte Fragen; `TreeEdit.cs` Text ↔ Fragen/Ressourcen für den Editor |
 | `js/neu.js` | Zoom/Verschieben und Design-Umschalter für die Blazor-Seiten |
 | `server.js` | Startet den bisherigen Node-Server |
 | `server/app.js` | HTTP-API: Anmeldung, Rechte, Fortschritt, Prüfungsbewertung, Editor, eingereichte Fragen |

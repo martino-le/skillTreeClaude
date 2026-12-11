@@ -1,3 +1,4 @@
+@inject Session Session
 @inject Sources Sources
 @* Inhalt der Seitenleiste eines Skills (wie view() in js/panel.js): Anforderungen abhaken bzw. als angeschaut
    markieren, Notizen (nur Anzeige), Lernressourcen, Voraussetzungen. *@
@@ -146,6 +147,35 @@
   <div class="pr-block"><span class="small">Übungs- und Prüfungsfragen ohne Note, mit Lösung nach jeder Antwort</span>
     <a class="btn small primary" href="/neu/ueben?skill=@Uri.EscapeDataString(n.Id)">▶ Fragen üben</a></div>
 }
+@if (Suggestions != null && Session.IsTrainer)
+{
+  var open = Suggestions.Count(x => x.Status == "pending" && x.NodeId == n.Id);
+  <h3>✍️ Eingereichte Fragen</h3>
+  <p class="muted small">@(open > 0 ? $"{open} Frage{(open == 1 ? " wartet" : "n warten")} zu diesem Skill auf deine Prüfung." : "Zu diesem Skill wartet keine eingereichte Frage auf Prüfung.")</p>
+  <div class="p-actions"><a class="btn @(open > 0 ? "primary" : "")" href="/neu/einreichungen?skill=@Uri.EscapeDataString(n.Id)&status=@(open > 0 ? "pending" : "all")">📥 @(open > 0 ? "Jetzt prüfen" : "Alle Einreichungen ansehen")</a><a class="btn" href="/neu/editor?skill=@Uri.EscapeDataString(n.Id)">✏️ Skill bearbeiten</a></div>
+}
+else if (Suggestions != null && Own)
+{
+  var own = Suggestions.Where(x => x.NodeId == n.Id && x.AuthorId == Session.User?.Id).OrderByDescending(x => x.CreatedAt, StringComparer.Ordinal).ToList();
+  <h3>✍️ Eigene Fragen</h3>
+  <p class="muted small">Du kennst eine gute Frage zu diesem Skill? Reich sie ein – nach der Freigabe durch deine Ausbilder*in landet sie in der Semesterprüfung.</p>
+  @if (own.Count > 0)
+  {
+    <ul class="sg-mine">
+      @foreach (var x in own)
+      {
+        var info = Suggestion.StatusInfo[x.Status];
+        <li class="st-@x.Status">
+          <span class="chip sg-status @x.Status">@info.Icon @info.Label</span>
+          <div class="sg-mq">@x.Q<div class="muted small">@Suggestion.KindLabel[x.Kind] · eingereicht am @Date(x.CreatedAt)@(x.DecidedAt != null ? $" · entschieden am {Date(x.DecidedAt)}" : "")</div>
+            @if (x.Note != "") { <div class="sg-note">💬 @x.Note</div> }</div>
+          @if (x.Status == "pending") { <button class="icon-btn small" title="Einreichung zurückziehen" @onclick="@(() => OnWithdraw.InvokeAsync(x))">✕</button> }
+        </li>
+      }
+    </ul>
+  }
+  <div class="p-actions"><a class="btn" href="/neu/frage-einreichen?skill=@Uri.EscapeDataString(n.Id)">＋ Frage einreichen</a></div>
+}
 @if (n.Resources.Count > 0)
 {
   <h3>📚 Lernressourcen</h3>
@@ -184,6 +214,8 @@
     [Parameter] public EventCallback OnPath { get; set; }
     [Parameter] public Filters Filters { get; set; } = new();
     [Parameter] public EventCallback OnClearFilters { get; set; }
+    [Parameter] public List<Suggestion>? Suggestions { get; set; }
+    [Parameter] public EventCallback<Suggestion> OnWithdraw { get; set; }
     [Parameter] public EventCallback<(string ReqId, string Text, List<Resource> Links)> OnNote { get; set; }
 
     readonly HashSet<string> openNotes = [], openSrc = [];

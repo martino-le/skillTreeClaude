@@ -1,0 +1,542 @@
+@page "/neu/editor"
+@rendermode Modes.Server
+@* Skilltree bearbeiten (nur Trainer*innen, wie js/editor.js): Skills anlegen, ändern, löschen, Abhängigkeiten,
+   Anforderungen, Lernressourcen und Fragen; Bereiche; Export/Import; Standardfragen abgleichen.
+   Gespeichert wird der ganze Baum über PUT /api/tree (mit Sicherung der Datenbank vorher). *@
+@using SkillTree.Infrastructure
+@inject Session Session
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+
+<PageTitle>Skilltree bearbeiten · Skilltree</PageTitle>
+
+@if (error != null)
+{
+  <AuthCard Title="✏️ Skilltree bearbeiten"><p class="small err">@error</p><p class="small"><a href="/neu">Zum Skilltree</a></p></AuthCard>
+}
+else if (tree == null || raw == null)
+{
+  <AuthCard><p class="muted small">Lade Skilltree …</p></AuthCard>
+}
+else
+{
+  <TopBar User="Session.User" Profiles="profiles" ProfileId="@Session.User!.Id" />
+  <main class="bz-page bz-editor">
+    <header class="bz-quiz-head">
+      <h2>✏️ Skilltree bearbeiten</h2>
+      <div class="p-actions">
+        <button class="btn primary" disabled="@busy" @onclick="NewNode">＋ Neuer Skill</button>
+        <button class="btn" @onclick="OpenTracks">Bereiche …</button>
+        <button class="btn" @onclick="Export">⬇ Export (JSON)</button>
+        <label class="btn bz-file">⬆ Import (JSON) … <InputFile accept="application/json,.json" OnChange="PickImport" /></label>
+        <button class="btn" @onclick="OpenSync">↻ Standardfragen abgleichen …</button>
+        <a class="btn" href="/neu">Fertig</a>
+      </div>
+    </header>
+    <p class="muted small">Änderungen gelten für alle Profile. Vor jedem Speichern wird die Datenbank gesichert.@(custom ? " Der Skilltree weicht vom Standard ab." : "")</p>
+
+    <div class="bz-edit-grid">
+      <aside class="bz-card bz-edit-list">
+        <input class="pr-search" placeholder="Skills filtern …" @bind="listQuery" @bind:event="oninput">
+        @foreach (var y in tree.Years)
+        {
+          var ns = tree.Nodes.Where(n => n.Year == y && (listQuery.Trim() == "" || n.Title.Contains(listQuery.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+          if (ns.Count == 0) continue;
+          <div class="pr-year">@y. Lehrjahr</div>
+          @foreach (var n in ns)
+          {
+            <button class="link @(selected == n.Id ? "sel" : "")" @onclick="@(() => Select(n.Id))"><span class="dot" style="background:@tree.TrackById[n.Track].Color"></span>@n.Title</button>
+          }
+        }
+      </aside>
+
+      <section class="bz-card bz-edit-form">
+        @if (draft == null)
+        {
+          <p class="muted">Links einen Skill wählen oder einen neuen anlegen.</p>
+        }
+        else
+        {
+          var n = tree.ById[draft.Id];
+          var forbidden = TreeEdit.Descendants(tree, draft.Id);
+          var q = prereqQuery.Trim();
+          var maxYear = Math.Max(tree.Years.DefaultIfEmpty(4).Max(), 4) + 1;
+          <div class="p-chips"><span class="chip edit">✏️ Editor</span><span class="chip">ID: @draft.Id</span></div>
+          @if (draft.Errors.Count > 0)
+          {
+            <div class="lock-note"><b>Bitte korrigieren:</b><ul>@foreach (var e in draft.Errors) { <li>@e</li> }</ul></div>
+          }
+          <div class="form">
+            <label class="f">Titel<input maxlength="80" @bind="draft.Title" @bind:event="oninput"></label>
+            <label class="f">Beschreibung<textarea rows="2" @bind="draft.Desc" @bind:event="oninput"></textarea></label>
+            <div class="f-row">
+              <label class="f">Bereich<select @bind="draft.Track">@foreach (var t in tree.Tracks) { <option value="@t.Id">@t.Name</option> }</select></label>
+              <label class="f">Lehrjahr<select @bind="draft.Year">@for (var y = 1; y <= maxYear; y++) { <option value="@y">@y. Lehrjahr</option> }</select></label>
+            </div>
+            <label class="f-check"><input type="checkbox" @bind="draft.RequiresAll"> Schlussstein – erst freigeschaltet, wenn alle anderen Skills gemeistert sind</label>
+            <label class="f-check"><input type="checkbox" @bind="draft.Elective"> Wahlfach – Freigegenstand, zählt nicht für Schlussstein, Lehrjahr und Rang</label>
+
+            <h3>Voraussetzungen <span class="muted">(@draft.Prereqs.Count)</span></h3>
+            <input class="pr-search" placeholder="Skills filtern …" @bind="prereqQuery" @bind:event="oninput">
+            <div class="pr-list">
+              @foreach (var y in tree.Years)
+              {
+                var ns = tree.Nodes.Where(o => o.Year == y && o.Id != draft.Id && (q == "" || o.Title.Contains(q, StringComparison.OrdinalIgnoreCase))).ToList();
+                if (ns.Count == 0) continue;
+                <div class="pr-year">@y. Lehrjahr</div>
+                @foreach (var o in ns)
+                {
+                  var blocked = forbidden.Contains(o.Id) ? "hängt selbst von diesem Skill ab" : o.Year > draft.Year ? "späteres Lehrjahr" : "";
+                  var on = draft.Prereqs.Contains(o.Id);
+                  <label class="pr-item @(blocked != "" && !on ? "blocked" : "")" title="@blocked">
+                    <input type="checkbox" checked="@on" disabled="@(blocked != "" && !on)" @onchange="@(e => TogglePrereq(o.Id, e.Value is true))">
+                    <span class="dot" style="background:@tree.TrackById[o.Track].Color"></span>@o.Title
+                    @if (blocked != "" && on) { <span class="err small"> (@blocked)</span> }
+                  </label>
+                }
+              }
+            </div>
+
+            <h3>Anforderungen <span class="muted">(@draft.Reqs.Count)</span></h3>
+            <div class="req-edit-list">
+              @for (var i = 0; i < draft.Reqs.Count; i++)
+              {
+                var k = i;
+                var r = draft.Reqs[k];
+                <div class="req-edit" @key="r">
+                  <div class="re-head"><span class="muted small">#@(k + 1) · ID @r.K · @if (r.Src != "") { <text>📄 @r.Src</text> } else { <span style="color:#a77bff">eigene Anforderung (ohne Quelle)</span> }</span>
+                    <span><button class="icon-btn small" title="Nach oben" disabled="@(k == 0)" @onclick="@(() => MoveReq(k, -1))">↑</button>
+                      <button class="icon-btn small" title="Nach unten" disabled="@(k == draft.Reqs.Count - 1)" @onclick="@(() => MoveReq(k, 1))">↓</button>
+                      <button class="icon-btn small danger" title="Anforderung entfernen" @onclick="@(() => draft.Reqs.RemoveAt(k))">✕</button></span></div>
+                  <textarea rows="2" placeholder="Anforderung" @bind="r.T" @bind:event="oninput"></textarea>
+                  <div class="f-row four">
+                    <label class="f">Lj<input type="number" min="1" max="9" @bind="r.Lj"></label>
+                    <label class="f">Wo<select @bind="r.Wo">@foreach (var w in TreeEdit.Lernorte) { <option>@w</option> }</select></label>
+                    <label class="f">Wann<input placeholder="z. B. 1. Semester" @bind="r.Wann" @bind:event="oninput"></label>
+                    <label class="f">Wer<input placeholder="z. B. TT" @bind="r.Wer" @bind:event="oninput"></label>
+                  </div>
+                </div>
+              }
+            </div>
+            <button class="btn small" @onclick="AddReq">+ Anforderung</button>
+
+            <h3>Lernressourcen</h3>
+            <textarea rows="4" placeholder="Titel | https://…   (eine pro Zeile)" @bind="draft.ResText" @bind:event="oninput"></textarea>
+            <h3>Leichte Prüfungsfragen</h3>
+            <p class="muted small">Fließen als „leicht“ in die Semesterprüfungen ein.</p>
+            <textarea rows="7" class="mono" placeholder="@("Frage?\n* richtige Antwort\n- falsche Antwort\n- falsche Antwort\n\nNächste Frage? …")" @bind="draft.QuizText" @bind:event="oninput"></textarea>
+            <p class="muted small">Format: Frage in eine Zeile, darunter Antworten – <code>*</code> = richtig, <code>-</code> = falsch. Fragen durch eine Leerzeile trennen.</p>
+            <h3>Prüfungsfragen <span class="muted">(Semesterprüfungen)</span></h3>
+            <textarea rows="7" class="mono" placeholder="@("[2] Frage?\n* richtige Antwort\n- falsche Antwort\n- falsche Antwort")" @bind="draft.ExamText" @bind:event="oninput"></textarea>
+            <p class="muted small">Fragetypen: mehrere <code>*</code> = Multiple Choice ·
+              Lücke <code>@SkillTree.Domain.Shared.Gap</code> im Fragetext und ein <code>*</code> = Lückentext ·
+              Lücken <code>@SkillTree.Domain.Shared.Gap</code> mit <code>= Begriff</code> je Lücke (der Reihe nach) und <code>-</code> Ablenkern = Drag &amp; Drop.</p>
+            <p class="muted small">Wie oben, zusätzlich Schwierigkeit vor der Frage: <code>[1]</code> leicht, <code>[2]</code> mittel, <code>[3]</code> schwer, <code>[4]</code> sehr schwer (ohne Angabe: mittel).</p>
+            <div class="p-actions sticky-actions">
+              <button class="btn primary" disabled="@busy" @onclick="Save">💾 Speichern</button>
+              <button class="btn" @onclick="@(() => Select(draft.Id))">Verwerfen</button>
+              <a class="btn" href="/neu?skill=@Uri.EscapeDataString(draft.Id)">Im Skilltree ansehen</a>
+              <span class="grow"></span>
+              <button class="btn danger" @onclick="@(() => confirm = "delete")">Skill löschen</button>
+            </div>
+          </div>
+        }
+      </section>
+    </div>
+  </main>
+
+  @if (confirm != null)
+  {
+    <div class="modal-backdrop" @onclick="@(() => confirm = null)">
+      <div class="modal @(confirm == "sync" ? "wide" : "")" role="dialog" aria-modal="true" @onclick:stopPropagation>
+        <header class="modal-head"><h2>@ConfirmTitle</h2><button class="icon-btn" title="Schließen" @onclick="@(() => confirm = null)">✕</button></header>
+        <div class="modal-body">
+          @if (confirm == "delete" && draft != null)
+          {
+            <p>Skill „@draft.Title“ wirklich löschen?</p>
+            <p class="muted small">Abhängigkeiten anderer Skills darauf werden entfernt. Abgehakte Anforderungen bleiben im Profil aufbewahrt (falls der Skill zurückkommt).</p>
+            <div class="p-actions"><button class="btn danger" @onclick="DeleteNode">Löschen</button><button class="btn" @onclick="@(() => confirm = null)">Abbrechen</button></div>
+          }
+          else if (confirm == "import" && importTree != null)
+          {
+            <p>Skilltree mit <b>@((importTree["nodes"] as JsonArray)?.Count ?? 0)</b> Skills aus <b>@importName</b> importieren? Der aktuelle Skilltree wird ersetzt (eine Sicherung wird angelegt).</p>
+            <div class="p-actions"><button class="btn primary" @onclick="DoImport">Importieren</button><button class="btn" @onclick="@(() => confirm = null)">Abbrechen</button></div>
+          }
+          else if (confirm == "tracks")
+          {
+            <p class="muted small">Bereiche sind die Spalten des Skilltrees.</p>
+            <div class="tr-list">
+              @for (var i = 0; i < tracks.Count; i++)
+              {
+                var k = i;
+                var t = tracks[k];
+                var used = tree.Nodes.Count(n => n.Track == t.Id);
+                <div class="tr-row" @key="t">
+                  <input type="color" aria-label="Farbe" @bind="t.Color">
+                  <input class="tr-icon" maxlength="3" aria-label="Symbol" @bind="t.Icon">
+                  <input class="tr-name" aria-label="Name" @bind="t.Name">
+                  <button class="icon-btn small" disabled="@(k == 0)" @onclick="@(() => MoveTrack(k, -1))">↑</button>
+                  <button class="icon-btn small" disabled="@(k == tracks.Count - 1)" @onclick="@(() => MoveTrack(k, 1))">↓</button>
+                  <button class="icon-btn small danger" disabled="@(used > 0)" title="@(used > 0 ? $"{used} Skills verwenden diesen Bereich" : "Löschen")" @onclick="@(() => tracks.RemoveAt(k))">✕</button>
+                </div>
+              }
+            </div>
+            @if (tracksError != null) { <p class="err small">@tracksError</p> }
+            <div class="p-actions"><button class="btn" @onclick="@(() => tracks.Add(new TrackDraft { Id = TreeEdit.Uid("t_"), Name = "Neuer Bereich", Icon = "●", Color = "#8899aa" }))">+ Bereich</button>
+              <span class="grow"></span><button class="btn primary" @onclick="SaveTracks">Speichern</button></div>
+          }
+          else if (confirm == "sync")
+          {
+            @if (sync == null) { <p class="muted">Lade Vorschau …</p> }
+            else
+            {
+              var changes = (int?)sync["changes"] ?? 0;
+              <p class="small">Übernimmt neue und geänderte Fragen aus <code>content.js</code> und <code>exam-questions.js</code>.
+                Fragen, die im Editor geändert oder gelöscht wurden, und freigegebene eingereichte Fragen bleiben unverändert.
+                Der Abgleich läuft auch automatisch bei jedem Serverstart.</p>
+              @if (changes == 0) { <p class="ok">✓ Alles aktuell – @sync["unchanged"] Standardfragen stimmen mit den Dateien überein.</p> }
+              @SyncList("Neu", "added", null)
+              @SyncList("Aktualisiert", "updated", null)
+              @SyncList("Entfernt", "removed", "In den Dateien gelöscht und in der Datenbank unverändert.")
+              @SyncList("Bleiben wie im Editor geändert", "keptChanged", "Diese Fragen wurden in der App bearbeitet – die Fassung aus den Dateien wird nicht übernommen.")
+              @SyncList("Bleiben gelöscht", "keptDeleted", "Im Editor gelöscht – werden nicht wieder hinzugefügt.")
+              @SyncList("Übersprungen", "skipped", null)
+              <div class="p-actions">
+                <button class="btn primary" disabled="@(changes == 0 || busy)" @onclick="ApplySync">Abgleichen (@changes Änderung@(changes == 1 ? "" : "en"))</button>
+                <button class="btn" @onclick="@(() => confirm = null)">Schließen</button>
+                <span class="grow"></span>
+                <button class="btn danger small" title="Alles verwerfen und den Standard-Skilltree laden" @onclick="@(() => confirm = "reset")">Ganzen Skilltree zurücksetzen …</button>
+              </div>
+            }
+          }
+          else if (confirm == "reset")
+          {
+            <p>Den <b>ganzen</b> Skilltree auf den Standard zurücksetzen?</p>
+            <p class="muted small">Alle Änderungen aus dem Editor und alle freigegebenen eingereichten Fragen gehen verloren. Vorher wird eine Sicherung der Datenbank angelegt.</p>
+            <div class="p-actions"><button class="btn danger" @onclick="ResetTree">Zurücksetzen</button><button class="btn" @onclick="@(() => confirm = null)">Abbrechen</button></div>
+          }
+        </div>
+      </div>
+    </div>
+  }
+  <div class="toasts" aria-live="polite">
+    @foreach (var t in toasts) { <div class="toast @t.Cls"><span class="ic">@t.Icon</span><span>@t.Text</span></div> }
+  </div>
+}
+
+@code {
+    sealed record Toast(string Icon, string Text, string Cls);
+    sealed class TrackDraft { public string Id = "", Name = "", Icon = "", Color = "#8899aa"; public JsonObject? Raw; }
+    sealed class ReqDraft
+    {
+        public JsonObject Raw = new();
+        public string K = "", T = "", Wo = "Labor", Wann = "", Wer = "", Src = "";
+        public int Lj = 1;
+    }
+    sealed class NodeDraft
+    {
+        public string Id = "", Title = "", Desc = "", Track = "", ResText = "", QuizText = "", ExamText = "";
+        public int Year = 1;
+        public bool RequiresAll, Elective;
+        public List<string> Prereqs = [];
+        public List<ReqDraft> Reqs = [];
+        public List<string> Errors = [];
+    }
+
+    [SupplyParameterFromQuery(Name = "skill")] public string? QSkill { get; set; }
+
+    JsonObject? raw;
+    TreeModel? tree;
+    bool custom, busy;
+    List<ProfileInfo> profiles = [];
+    string? error, selected, confirm, importName, tracksError;
+    string listQuery = "", prereqQuery = "";
+    NodeDraft? draft;
+    JsonObject? importTree, sync;
+    List<TrackDraft> tracks = [];
+    readonly List<Toast> toasts = [];
+
+    string ConfirmTitle => confirm switch
+    {
+        "delete" => "Skill löschen?", "import" => "Skilltree importieren?", "tracks" => "Bereiche bearbeiten",
+        "sync" => "↻ Standardfragen abgleichen", "reset" => "Skilltree zurücksetzen?", _ => ""
+    };
+
+    static string S(JsonNode? n) => n == null ? "" : Js.ToJsString(n);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = await Session.LoadAsync();
+        if (user == null) { Nav.NavigateTo("/neu/anmelden", forceLoad: true); return; }
+        if (!Session.IsTrainer) { error = "Nur für Trainer*innen."; return; }
+        try
+        {
+            profiles = ProfileInfo.List(Session.Call("GET", "/api/profiles"));
+            Load(Session.Call("GET", "/api/tree"));
+            if (QSkill != null && tree!.ById.ContainsKey(QSkill)) Select(QSkill);
+        }
+        catch (ApiError e) { error = e.Message; }
+    }
+
+    void Load(JsonNode? r)
+    {
+        raw = (JsonObject)r!["tree"]!.DeepClone();
+        if (r["custom"] is JsonValue v) custom = v.GetValueKind() == System.Text.Json.JsonValueKind.True;
+        tree = TreeModel.From(raw);
+        if (selected != null && !tree.ById.ContainsKey(selected)) { selected = null; draft = null; }
+    }
+
+    JsonObject RawNode(string id) => (raw!["nodes"] as JsonArray ?? []).OfType<JsonObject>().First(n => S(n["id"]) == id);
+
+    void Select(string id)
+    {
+        selected = id;
+        var n = RawNode(id);
+        draft = new NodeDraft
+        {
+            Id = id, Title = S(n["title"]), Desc = S(n["desc"]), Track = S(n["track"]),
+            Year = int.TryParse(S(n["year"]), out var y) ? y : 1,
+            RequiresAll = Js.Truthy(n["requiresAll"]), Elective = Js.Truthy(n["elective"]),
+            Prereqs = (n["prereqs"] as JsonArray ?? []).Select(S).ToList(),
+            Reqs = (n["reqs"] as JsonArray ?? []).OfType<JsonObject>().Select(r =>
+            {
+                var tr = tree!.ById[id].Reqs.FirstOrDefault(x => x.K == S(r["k"]));
+                return new ReqDraft
+                {
+                    Raw = (JsonObject)r.DeepClone(), K = S(r["k"]), T = S(r["t"]), Wo = S(r["wo"]) is { Length: > 0 } w ? w : "Labor",
+                    Wann = S(r["wann"]), Wer = S(r["wer"]), Lj = int.TryParse(S(r["lj"]), out var lj) ? lj : y,
+                    Src = tr == null ? "" : string.Join(" · ", new[] { tr.Src.Count > 0 ? $"Lehrstoff Zeile {string.Join(", ", tr.Src)}" : null, tr.Lp.Count > 0 ? $"Lehrplan {string.Join(", ", tr.Lp)}" : null }.Where(x => x != null))
+                };
+            }).ToList(),
+            ResText = TreeEdit.ResToText(n["resources"]), QuizText = TreeEdit.QuizToText(n["quiz"]), ExamText = TreeEdit.QuizToText(n["exam"])
+        };
+    }
+
+    void TogglePrereq(string id, bool on) => draft!.Prereqs = on ? [.. draft.Prereqs, id] : draft.Prereqs.Where(p => p != id).ToList();
+    void MoveReq(int i, int d) { var r = draft!.Reqs[i]; draft.Reqs.RemoveAt(i); draft.Reqs.Insert(i + d, r); }
+    void AddReq() => draft!.Reqs.Add(new ReqDraft { K = TreeEdit.Uid("r"), Lj = draft.Year });
+
+    void Save()
+    {
+        var d = draft!;
+        var errs = new List<string>();
+        d.Title = d.Title.Trim();
+        if (d.Title == "") errs.Add("Titel darf nicht leer sein");
+        if (d.Reqs.Count == 0) errs.Add("Mindestens eine Anforderung ist nötig");
+        for (var i = 0; i < d.Reqs.Count; i++) if (d.Reqs[i].T.Trim() == "") errs.Add($"Anforderung #{i + 1} hat keinen Text");
+        var desc = TreeEdit.Descendants(tree!, d.Id);
+        foreach (var p in d.Prereqs)
+        {
+            if (!tree!.ById.TryGetValue(p, out var pn)) continue;
+            if (pn.Year > d.Year) errs.Add($"Voraussetzung „{pn.Title}“ liegt in einem späteren Lehrjahr ({pn.Year}.)");
+            if (desc.Contains(p)) errs.Add($"„{pn.Title}“ hängt selbst von diesem Skill ab (Kreis)");
+        }
+        foreach (var dep in tree!.ById[d.Id].Dependents)
+        {
+            var dn = tree.ById[dep];
+            if (dn.Year < d.Year) errs.Add($"„{dn.Title}“ ({dn.Year}. Lj) baut auf diesem Skill auf – Lehrjahr darf nicht später sein");
+        }
+        var old = RawNode(d.Id);
+        var qz = TreeEdit.TextToQuiz(d.QuizText, "Leichte Prüfungsfrage", old["quiz"]);
+        var ex = TreeEdit.TextToQuiz(d.ExamText, "Prüfungsfrage", old["exam"]);
+        var rs = TreeEdit.TextToRes(d.ResText);
+        errs.AddRange(qz.Errors); errs.AddRange(ex.Errors); errs.AddRange(rs.Errors);
+        d.Errors = errs;
+        if (errs.Count > 0) return;
+
+        var node = (JsonObject)old.DeepClone();
+        node["title"] = d.Title; node["desc"] = d.Desc; node["track"] = d.Track; node["year"] = d.Year;
+        node["prereqs"] = new JsonArray(d.Prereqs.Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
+        node["reqs"] = new JsonArray(d.Reqs.Select(r =>
+        {
+            var o = (JsonObject)r.Raw.DeepClone();
+            o["k"] = r.K; o["t"] = r.T.Trim(); o["lj"] = r.Lj > 0 ? r.Lj : d.Year; o["wo"] = r.Wo; o["wann"] = r.Wann; o["wer"] = r.Wer;
+            return (JsonNode)o;
+        }).ToArray());
+        node["resources"] = rs.Resources;
+        node["quiz"] = qz.Quiz;
+        foreach (var q in ex.Quiz.OfType<JsonObject>()) if (q["d"] == null) q["d"] = 2;
+        node["exam"] = ex.Quiz;
+        if (d.RequiresAll) node["requiresAll"] = true; else node.Remove("requiresAll");
+        if (d.Elective) node["elective"] = true; else node.Remove("elective");
+
+        var data = (JsonObject)raw!.DeepClone();
+        var nodes = (JsonArray)data["nodes"]!;
+        var idx = nodes.Select((x, i) => (x, i)).First(t => S(t.x?["id"]) == d.Id).i;
+        nodes[idx] = node;
+        if (Commit(data, "Skill gespeichert")) Select(d.Id);
+    }
+
+    bool Commit(JsonObject data, string msg)
+    {
+        busy = true;
+        try
+        {
+            Load(Session.Call("PUT", "/api/tree", data));
+            custom = true;
+            ShowToast("💾", msg, "");
+            return true;
+        }
+        catch (ApiError e) { ShowToast("⚠️", "Speichern fehlgeschlagen: " + e.Message, "err"); return false; }
+        finally { busy = false; }
+    }
+
+    void NewNode()
+    {
+        var id = TreeEdit.Uid("n_");
+        var cur = selected != null ? tree!.ById[selected] : null;
+        var year = cur?.Year ?? 1;
+        var data = (JsonObject)raw!.DeepClone();
+        ((JsonArray)data["nodes"]!).Add(new JsonObject
+        {
+            ["id"] = id, ["track"] = cur?.Track ?? tree!.Tracks[0].Id, ["year"] = year, ["title"] = "Neuer Skill", ["desc"] = "",
+            ["prereqs"] = new JsonArray(),
+            ["reqs"] = new JsonArray(new JsonObject { ["k"] = TreeEdit.Uid("r"), ["lj"] = year, ["wo"] = "Labor", ["wann"] = "", ["wer"] = "", ["t"] = "Neue Anforderung" }),
+            ["resources"] = new JsonArray(), ["quiz"] = new JsonArray(), ["exam"] = new JsonArray()
+        });
+        if (Commit(data, "Neuer Skill angelegt")) Select(id);
+    }
+
+    void DeleteNode()
+    {
+        confirm = null;
+        var id = draft!.Id;
+        var data = (JsonObject)raw!.DeepClone();
+        var keep = ((JsonArray)data["nodes"]!).OfType<JsonObject>().Where(x => S(x["id"]) != id).Select(x =>
+        {
+            var c = (JsonObject)x.DeepClone();
+            c["prereqs"] = new JsonArray((x["prereqs"] as JsonArray ?? []).Select(S).Where(p => p != id).Select(p => (JsonNode)JsonValue.Create(p)).ToArray());
+            return (JsonNode)c;
+        }).ToArray();
+        data["nodes"] = new JsonArray(keep);
+        if (Commit(data, "Skill gelöscht")) { selected = null; draft = null; }
+    }
+
+    // ── Bereiche ──
+    void OpenTracks()
+    {
+        tracksError = null;
+        tracks = (raw!["tracks"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(t => new TrackDraft { Id = S(t["id"]), Name = S(t["name"]), Icon = S(t["icon"]), Color = S(t["color"]) is { Length: > 0 } c ? c : "#8899aa", Raw = t }).ToList();
+        confirm = "tracks";
+    }
+    void MoveTrack(int i, int d) { var t = tracks[i]; tracks.RemoveAt(i); tracks.Insert(i + d, t); }
+    void SaveTracks()
+    {
+        if (tracks.Any(t => t.Name.Trim() == "")) { tracksError = "Jeder Bereich braucht einen Namen"; return; }
+        if (tracks.Count == 0) { tracksError = "Mindestens ein Bereich ist nötig"; return; }
+        var data = (JsonObject)raw!.DeepClone();
+        data["tracks"] = new JsonArray(tracks.Select(t =>
+        {
+            var o = t.Raw != null ? (JsonObject)t.Raw.DeepClone() : new JsonObject();
+            o["id"] = t.Id; o["name"] = t.Name.Trim(); o["icon"] = t.Icon; o["color"] = t.Color;
+            return (JsonNode)o;
+        }).ToArray());
+        confirm = null;
+        Commit(data, "Bereiche gespeichert");
+    }
+
+    // ── Export / Import ──
+    async Task Export() =>
+        await JS.InvokeVoidAsync("stNeu.download", $"skilltree-{DateTime.Now:yyyy-MM-dd}.json",
+            raw!.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+
+    async Task PickImport(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            using var rd = new StreamReader(e.File.OpenReadStream(20_000_000));
+            var d = JsonNode.Parse(await rd.ReadToEndAsync()) as JsonObject;
+            if (ValidTree(d) is string err) { ShowToast("⚠️", "Import fehlgeschlagen: " + err, "err"); return; }
+            importTree = d;
+            importName = e.File.Name;
+            confirm = "import";
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException) { ShowToast("⚠️", "Import fehlgeschlagen: " + ex.Message, "err"); }
+    }
+
+    // Wie validTree in js/editor.js; die genaue Prüfung macht der Server
+    static string? ValidTree(JsonObject? d)
+    {
+        if (d == null || d["tracks"] is not JsonArray { Count: > 0 } || d["nodes"] is not JsonArray nodes) return "„tracks“ und „nodes“ fehlen";
+        var ids = new HashSet<string>();
+        foreach (var n in nodes.OfType<JsonObject>())
+        {
+            var id = S(n["id"]);
+            if (id == "" || !ids.Add(id)) return $"Skill-ID fehlt oder doppelt: {id}";
+            if (!int.TryParse(S(n["year"]), out _) || n["reqs"] is not JsonArray reqs) return $"Skill {id}: „year“ oder „reqs“ ungültig";
+            n["prereqs"] ??= new JsonArray();
+            if (reqs.OfType<JsonObject>().Any(r => S(r["k"]) == "" || r["t"] is not JsonValue tv || tv.GetValueKind() != System.Text.Json.JsonValueKind.String))
+                return $"Skill {id}: Anforderung ohne „k“ oder „t“";
+        }
+        return null;
+    }
+
+    void DoImport()
+    {
+        confirm = null;
+        var d = importTree!;
+        importTree = null;
+        Commit(d, "Skilltree importiert");
+    }
+
+    // ── Standardfragen abgleichen / zurücksetzen ──
+    void OpenSync()
+    {
+        sync = null;
+        confirm = "sync";
+        try { sync = Session.Call("GET", "/api/tree/sync") as JsonObject; }
+        catch (ApiError e) { confirm = null; ShowToast("⚠️", e.Message, "err"); }
+    }
+
+    RenderFragment SyncList(string title, string key, string? note) => __builder =>
+    {
+        var items = (sync?[key] as JsonArray ?? []).OfType<JsonObject>().ToList();
+        if (items.Count == 0) return;
+        <h3>@title <span class="muted">(@items.Count)</span></h3>
+        @if (note != null) { <p class="muted small">@note</p> }
+        <ul class="sync-list">
+          @foreach (var x in items.Take(50))
+          {
+            <li><span class="chip">@S(x["skillTitle"]) · @(S(x["kind"]) == "exam" ? "Prüfung" : "Prüfung (leicht)")</span> @S(x["q"])@if (S(x["reason"]) != "") { <span class="muted small"> (@S(x["reason"]))</span> }</li>
+          }
+          @if (items.Count > 50) { <li class="muted">… und @(items.Count - 50) weitere</li> }
+        </ul>
+    };
+
+    void ApplySync()
+    {
+        busy = true;
+        try
+        {
+            var r = Session.Call("POST", "/api/tree/sync")!;
+            Load(new JsonObject { ["tree"] = r["tree"]!.DeepClone(), ["custom"] = custom });
+            if (selected != null) Select(selected);
+            confirm = null;
+            int C(string k) => (r[k] as JsonArray)?.Count ?? 0;
+            ShowToast("↻", $"Standardfragen abgeglichen: {C("added")} neu, {C("updated")} aktualisiert, {C("removed")} entfernt", "");
+        }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+        finally { busy = false; }
+    }
+
+    void ResetTree()
+    {
+        confirm = null;
+        try
+        {
+            var r = Session.Call("DELETE", "/api/tree")!;
+            Load(new JsonObject { ["tree"] = r["tree"]!.DeepClone(), ["custom"] = false });
+            if (selected != null) Select(selected);
+            ShowToast("↺", "Standard-Skilltree wiederhergestellt", "");
+        }
+        catch (ApiError e) { ShowToast("⚠️", e.Message, "err"); }
+    }
+
+    void ShowToast(string icon, string text, string cls)
+    {
+        var t = new Toast(icon, text, cls);
+        toasts.Add(t);
+        _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(() => { toasts.Remove(t); StateHasChanged(); }));
+    }
+}

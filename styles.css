@@ -754,3 +754,15 @@ table.keys td { padding: 4px 10px 4px 0; vertical-align: top; }
 .bz-quiz .bz-card { max-width: 860px; margin: 0 auto; }
 .bz-quiz-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .bz-quiz-head h2 { margin: 0; }
+.bz-editor { max-width: 1280px; }
+.bz-editor .bz-quiz-head { flex-wrap: wrap; }
+.bz-editor .bz-quiz-head .p-actions { margin: 0; flex-wrap: wrap; }
+.bz-edit-grid { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+.bz-edit-list { position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.bz-edit-list .link { text-align: left; }
+.bz-edit-list .link.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.bz-edit-list .pr-year { margin-top: 8px; }
+.bz-edit-form .form textarea { width: 100%; }
+@media (max-width: 860px) { .bz-edit-grid { grid-template-columns: 1fr; } .bz-edit-list { position: static; max-height: 260px; } }
+.bz-edit-grid .bz-card { max-width: none; margin: 0; }
+.bz-edit-form .sticky-actions { flex-wrap: wrap; }
